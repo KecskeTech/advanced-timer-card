@@ -9,15 +9,20 @@ the clock time when it turns off.
 
 - Works with `number`, `input_number`, `time`, and `timer` entities.
 - Two modes in one card: **Duration** and **Until time**.
-- Quick presets. Tap one to set the timer right away.
+- No Start button. Tap a preset, press a `+` / `-` button, or finish typing a
+  value and the timer starts or updates right away.
 - Custom hours and minutes. Type a value or use the buttons:
   - Hours: `+` / `-` changes by one hour.
   - Minutes: `+` / `-` changes by five minutes.
-- Footer shows the result, for example `On until 17:40`, plus the duration or
-  live countdown.
+- Both modes stay in sync. A 15 minute timer started at 18:30 shows `18:45`
+  in Until time. Switching back shows the remaining time.
+- Footer shows the result, for example `On until 17:40`, plus the live
+  countdown when a timer runs.
 - Optional target entity. Turn it on or off when the timer is applied.
-- Shows a running timer and lets you cancel it.
-- GUI editor for all settings.
+- Cancel button removes the running timer.
+- GUI editor for all settings, including presets and card theme.
+- Theme options: current Home Assistant theme, Home Assistant vanilla light,
+  or Home Assistant vanilla dark. Set in the card editor, not in the popup.
 - All UI text goes through a translation table, ready for more languages.
   English is included now.
 
@@ -51,6 +56,7 @@ target_entity: switch.sp1_relay
 on_apply: turn_on
 presets: [15, 30, 60, 120]
 default_mode: duration
+theme: default
 ```
 
 | Option | Type | Default | What it does |
@@ -61,6 +67,7 @@ default_mode: duration
 | `default_mode` | string | `duration` | Opening mode: `duration` or `until`. |
 | `presets` | list | `[15, 30, 60, 120]` | Preset buttons in minutes. Editable in the GUI. |
 | `max_minutes` | number | entity limit | Optional cap in minutes. Timer helpers default to 1440 minutes. |
+| `theme` | string | `default` | `default`, `home-assistant-light`, or `home-assistant-dark`. Editable in the GUI. |
 | `name` | string | entity name | Optional card title. |
 
 ### Built-in countdown entity
@@ -127,6 +134,20 @@ hold_action:
 
 Then put `custom:advanced-timer-card` inside the `#timer-sp1` popup.
 
+No Bubble Card hook is needed. This is a normal Lovelace card, so it works
+inside a Bubble Card popup, a vertical stack, or any other popup content. The
+popup stays a dashboard concern. The card only draws the timer controls.
+
+### Theme
+
+Pick the theme in the card editor. Options:
+
+- `default`: inherit the current Home Assistant theme.
+- `home-assistant-light`: Home Assistant vanilla light colors.
+- `home-assistant-dark`: Home Assistant vanilla dark colors.
+
+The theme is not shown in the timer popup. It belongs to the card settings.
+
 ## Localization
 
 All UI strings are in the `TRANSLATIONS` object in
@@ -150,6 +171,40 @@ npm run build
 
 `npm run build` copies the source module to `dist/advanced-timer-card.js`.
 The release asset uses the same file name.
+
+## How it works
+
+The card is only a frontend. It does not store timers. It reads and writes the
+Home Assistant entity you choose in the editor.
+
+- Reads entity state from `hass.states`.
+- Reads `max` from countdown number entities.
+- For `timer.*` helpers, reads `finishes_at` or `remaining`.
+- For `number.*` and `time.*`, calculates the end time from the countdown
+  value and `last_updated`.
+
+Services called:
+
+| Entity type | Setting a timer | Cancel |
+| --- | --- | --- |
+| `number.*` | `number.set_value` with seconds | `number.set_value` with `0` |
+| `input_number.*` | `input_number.set_value` with seconds | `input_number.set_value` with `0` |
+| `time.*` | `time.set_value` with `HH:MM:SS` | `time.set_value` with `00:00:00` |
+| `timer.*` | `timer.start` with `duration` in seconds | `timer.cancel` |
+
+Target action, when configured:
+
+- `on_apply: turn_on` calls `homeassistant.turn_on` on `target_entity`.
+- `on_apply: turn_off` calls `homeassistant.turn_off` on `target_entity`.
+- This runs when the timer is applied, before the timer service call.
+
+What the card cannot do:
+
+- It cannot run when the dashboard is closed. No frontend card can.
+- Built-in countdown entities (`number.*`, `time.*`) turn their own device off
+  when the countdown reaches zero.
+- A `timer.*` helper only counts down. Use a `timer.finished` automation to
+  turn the target off when it ends.
 
 ## License
 

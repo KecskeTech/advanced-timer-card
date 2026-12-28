@@ -14,13 +14,16 @@ import {
   getNextOccurrence,
   getMaxSeconds,
   stateToActiveTimer,
+  durationToUntilValue,
+  untilToDurationMinutes,
+  getThemeStyleAttribute,
   translate,
   TRANSLATIONS,
   CARD_VERSION,
 } from "../src/advanced-timer-card.js";
 
 test("version is exported", () => {
-  assert.equal(CARD_VERSION, "0.1.0");
+  assert.equal(CARD_VERSION, "0.2.0");
 });
 
 test("supported timer domains", () => {
@@ -48,11 +51,14 @@ test("config normalization applies defaults", () => {
     presets: [15, 30, 60, 120],
     max_minutes: undefined,
     name: "",
+    theme: "default",
   });
   assert.equal(normalizeConfig({ on_apply: "turn_on" }).on_apply, "turn_on");
   assert.equal(normalizeConfig({ on_apply: "bad" }).on_apply, "none");
   assert.equal(normalizeConfig({ default_mode: "until" }).default_mode, "until");
   assert.equal(normalizeConfig({ max_minutes: "90" }).max_minutes, 90);
+  assert.equal(normalizeConfig({ theme: "home-assistant-dark" }).theme, "home-assistant-dark");
+  assert.equal(normalizeConfig({ theme: "bad" }).theme, "default");
 });
 
 test("time strings convert both ways", () => {
@@ -86,6 +92,26 @@ test("hour minute parsing and next occurrence", () => {
   assert.equal(today.getMinutes(), 40);
   const tomorrow = getNextOccurrence("16:00", now);
   assert.equal(tomorrow.getDate(), 29);
+});
+
+test("duration and until values sync both ways", () => {
+  const now = new Date(2026, 11, 28, 18, 30, 23).getTime();
+  assert.equal(durationToUntilValue(15 * 60, now), "18:45");
+  assert.equal(durationToUntilValue(0, now), "18:30");
+  assert.equal(untilToDurationMinutes("18:45", now, 1440), 15);
+  assert.equal(untilToDurationMinutes("19:00", now, 1440), 30);
+  assert.equal(untilToDurationMinutes("18:45", now, 10), 10);
+  assert.equal(untilToDurationMinutes("bad", now), null);
+});
+
+test("themes provide style only when selected", () => {
+  assert.equal(getThemeStyleAttribute("default"), "");
+  assert.equal(getThemeStyleAttribute("bad"), "");
+  const dark = getThemeStyleAttribute("home-assistant-dark");
+  assert.match(dark, /--primary-color: #03a9f4/);
+  assert.match(dark, /--ha-card-background: #1c1c1c/);
+  const light = getThemeStyleAttribute("home-assistant-light");
+  assert.match(light, /--ha-card-background: #ffffff/);
 });
 
 test("maximum seconds from entity attributes and config cap", () => {

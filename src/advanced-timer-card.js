@@ -2,11 +2,11 @@
  * Advanced Timer Card
  * A Home Assistant Lovelace card for controlling countdown timer entities.
  *
- * Version: 0.1.0
+ * Version: 0.2.0
  * License: MIT
  */
 
-export const CARD_VERSION = "0.1.0";
+export const CARD_VERSION = "0.2.0";
 
 /**
  * Localization dictionary.
@@ -39,7 +39,6 @@ export const TRANSLATIONS = {
     until_label: "Turn off at",
     max_hint: "Maximum: {duration}",
     until_hint: "That is {duration} from now.",
-    start_timer: "Start timer",
     cancel_timer: "Cancel timer",
     footer_idle: "No timer set",
     on_until: "On until {time}",
@@ -78,6 +77,12 @@ export const TRANSLATIONS = {
       "Leave empty to use the timer entity limit. Timer helpers default to 1440 minutes.",
     editor_name: "Card title (optional)",
     editor_name_placeholder: "Use the timer entity name",
+    editor_theme: "Theme",
+    editor_theme_default: "Current Home Assistant theme",
+    editor_theme_ha_light: "Home Assistant vanilla light",
+    editor_theme_ha_dark: "Home Assistant vanilla dark",
+    editor_theme_helper:
+      "Appearance only. Set here in the card editor, not inside the timer popup.",
     editor_target_required:
       "Select a target entity when using a turn on or turn off action.",
   },
@@ -86,6 +91,50 @@ export const TRANSLATIONS = {
 const SUPPORTED_DOMAINS = ["number", "input_number", "time", "timer"];
 const DEFAULT_PRESETS = [15, 30, 60, 120];
 const DEFAULT_MAX_SECONDS = 86400;
+const THEME_IDS = ["default", "home-assistant-light", "home-assistant-dark"];
+
+/**
+ * Built-in card palettes. `default` inherits the active Home Assistant theme.
+ * The other two use Home Assistant's vanilla light and dark color values.
+ */
+export const THEMES = {
+  default: {},
+  "home-assistant-light": {
+    "--primary-color": "#03a9f4",
+    "--primary-text-color": "#212121",
+    "--secondary-text-color": "#727272",
+    "--primary-background-color": "#fafafa",
+    "--card-background-color": "#ffffff",
+    "--ha-card-background": "#ffffff",
+    "--secondary-background-color": "#f5f5f5",
+    "--divider-color": "#e0e0e0",
+    "--ha-card-border-color": "#e0e0e0",
+    "--error-color": "#db4437",
+    "--warning-color": "#ff9800",
+  },
+  "home-assistant-dark": {
+    "--primary-color": "#03a9f4",
+    "--primary-text-color": "#e1e1e1",
+    "--secondary-text-color": "#9b9b9b",
+    "--primary-background-color": "#111111",
+    "--card-background-color": "#1c1c1c",
+    "--ha-card-background": "#1c1c1c",
+    "--secondary-background-color": "#282828",
+    "--divider-color": "#3a3a3a",
+    "--ha-card-border-color": "#3a3a3a",
+    "--error-color": "#ef5350",
+    "--warning-color": "#ffa726",
+  },
+};
+
+export function getThemeStyleAttribute(theme) {
+  const palette = THEMES[theme];
+  if (!palette || !Object.keys(palette).length) return "";
+  const declarations = Object.entries(palette)
+    .map(([name, value]) => `${name}: ${value};`)
+    .join(" ");
+  return ` style="${declarations}"`;
+}
 
 export function getLocaleCode(hass) {
   return (hass && hass.locale && hass.locale.language) || (hass && hass.language) || "en";
@@ -151,6 +200,7 @@ export function normalizeConfig(config) {
     presets: normalizePresets(source.presets),
     max_minutes: Number.isFinite(maxMinutes) && maxMinutes > 0 ? maxMinutes : undefined,
     name: typeof source.name === "string" ? source.name.trim() : "",
+    theme: THEME_IDS.includes(source.theme) ? source.theme : "default",
   };
 }
 
@@ -319,6 +369,23 @@ export function dateToHourMinute(date) {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
+export function durationToUntilValue(seconds, nowMs = Date.now()) {
+  const end = new Date(nowMs + Math.max(0, Number(seconds) || 0) * 1000);
+  return dateToHourMinute(end);
+}
+
+export function untilToDurationMinutes(
+  untilValue,
+  nowMs = Date.now(),
+  maxMinutes = Number.POSITIVE_INFINITY
+) {
+  const end = getNextOccurrence(untilValue, nowMs);
+  if (!end) return null;
+  const seconds = Math.max(0, Math.round((end.getTime() - nowMs) / 1000));
+  const minutes = Math.ceil(seconds / 60);
+  return Math.min(minutes, Math.max(0, Math.floor(maxMinutes)));
+}
+
 export function getMaxSeconds(domain, stateObj, config = {}) {
   let max = DEFAULT_MAX_SECONDS;
   if (domain === "number" || domain === "input_number") {
@@ -432,6 +499,7 @@ const CARD_STYLES = `
     border-radius: var(--ha-card-border-radius, 12px);
     background: var(--ha-card-background, var(--card-background-color, transparent));
     border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127,127,127,.22)));
+    color: var(--primary-text-color, #1c1c1c);
   }
   .header {
     display: flex;
@@ -466,7 +534,7 @@ const CARD_STYLES = `
     font: inherit;
     color: inherit;
   }
-  .preset, .mode-btn, .stepper-btn, .primary, .secondary {
+  .preset, .mode-btn, .stepper-btn, .secondary {
     border: 0;
     cursor: pointer;
     touch-action: manipulation;
@@ -587,16 +655,6 @@ const CARD_STYLES = `
     font-size: 18px;
     font-weight: 600;
   }
-  .primary {
-    min-height: 46px;
-    border-radius: 11px;
-    background: var(--primary-color, #03a9f4);
-    color: var(--primary-background-color, #fff);
-    font-weight: 700;
-    font-size: 15px;
-  }
-  .primary:hover:not(:disabled) { filter: brightness(1.06); }
-  .primary:active:not(:disabled) { transform: scale(.99); }
   .footer {
     display: flex;
     flex-direction: column;
@@ -758,6 +816,15 @@ class AdvancedTimerCardEditor extends HTMLElement {
         </div>
         <div class="helper">${escapeHtml(t("editor_max_minutes_helper"))}</div>
         <div class="field">
+          <label>${escapeHtml(t("editor_theme"))}</label>
+          <select data-ref="theme">
+            <option value="default">${escapeHtml(t("editor_theme_default"))}</option>
+            <option value="home-assistant-light">${escapeHtml(t("editor_theme_ha_light"))}</option>
+            <option value="home-assistant-dark">${escapeHtml(t("editor_theme_ha_dark"))}</option>
+          </select>
+          <div class="helper">${escapeHtml(t("editor_theme_helper"))}</div>
+        </div>
+        <div class="field">
           <label>${escapeHtml(t("editor_presets"))}</label>
           <input data-ref="presets" type="text" value="${escapeHtml(presets)}" placeholder="15, 30, 60, 120">
         </div>
@@ -817,6 +884,12 @@ class AdvancedTimerCardEditor extends HTMLElement {
       this._emit({ max_minutes: Number.isFinite(value) && value > 0 ? value : undefined });
     });
 
+    const theme = this.shadowRoot.querySelector('[data-ref="theme"]');
+    theme.value = THEME_IDS.includes(config.theme) ? config.theme : "default";
+    theme.addEventListener("change", () => {
+      this._emit({ theme: theme.value });
+    });
+
     const presetsInput = this.shadowRoot.querySelector('[data-ref="presets"]');
     presetsInput.addEventListener("change", () => {
       const parsed = normalizePresets(presetsInput.value);
@@ -860,6 +933,9 @@ class AdvancedTimerCard extends HTMLElement {
     this._language = "en";
     this._refs = {};
     this._interval = null;
+    this._numericDirty = false;
+    this._numericTimer = null;
+    this._pendingSeconds = null;
   }
 
   static getConfigElement() {
@@ -872,6 +948,7 @@ class AdvancedTimerCard extends HTMLElement {
       on_apply: "none",
       default_mode: "duration",
       presets: [...DEFAULT_PRESETS],
+      theme: "default",
     };
   }
 
@@ -883,6 +960,9 @@ class AdvancedTimerCard extends HTMLElement {
     this._minutes = Math.floor((initialSeconds % 3600) / 60);
     this._untilValue = defaultUntilValue();
     this._error = null;
+    this._pendingSeconds = null;
+    this._numericDirty = false;
+    this._clearNumericTimer();
     this._rendered = false;
     this._fullRender();
   }
@@ -922,22 +1002,34 @@ class AdvancedTimerCard extends HTMLElement {
       window.clearInterval(this._interval);
       this._interval = null;
     }
+    this._clearNumericTimer();
+  }
+
+  _clearNumericTimer() {
+    if (this._numericTimer) {
+      window.clearTimeout(this._numericTimer);
+      this._numericTimer = null;
+    }
   }
 
   _fullRender() {
     if (!this.shadowRoot || !this._config) return;
     this._language = getLanguage(this._hass);
+    this._clearNumericTimer();
+    this._numericDirty = false;
     this._refs = {};
     const entityId = this._config.timer_entity;
     const domain = getTimerDomain(entityId);
 
+    const themeStyle = getThemeStyleAttribute(this._config.theme);
+
     if (!entityId) {
-      this.shadowRoot.innerHTML = `<style>${CARD_STYLES}</style><div class="message">${escapeHtml(localize(this._hass, "required_config"))}</div>`;
+      this.shadowRoot.innerHTML = `<style>${CARD_STYLES}</style><div class="message"${themeStyle}>${escapeHtml(localize(this._hass, "required_config"))}</div>`;
       this._rendered = false;
       return;
     }
     if (!domain) {
-      this.shadowRoot.innerHTML = `<style>${CARD_STYLES}</style><div class="message">${escapeHtml(localize(this._hass, "unsupported_entity"))}</div>`;
+      this.shadowRoot.innerHTML = `<style>${CARD_STYLES}</style><div class="message"${themeStyle}>${escapeHtml(localize(this._hass, "unsupported_entity"))}</div>`;
       this._rendered = false;
       return;
     }
@@ -956,7 +1048,7 @@ class AdvancedTimerCard extends HTMLElement {
 
     this.shadowRoot.innerHTML = `
       <style>${CARD_STYLES}</style>
-      <div class="card">
+      <div class="card"${themeStyle}>
         <div class="header">
           <div class="header-icon">${renderIcon("timer", 21)}</div>
           <div class="title" data-ref="title">${escapeHtml(title)}</div>
@@ -988,7 +1080,6 @@ class AdvancedTimerCard extends HTMLElement {
           <input class="until-input" id="advanced-timer-until" data-ref="until" type="time" step="60">
           <div class="hint" data-ref="untilHint"></div>
         </div>
-        <button type="button" class="primary" data-ref="apply" data-action="apply">${escapeHtml(localize(this._hass, "start_timer"))}</button>
         <div class="footer">
           <div class="footer-main" data-ref="footerMain"></div>
           <div class="footer-sub" data-ref="footerSub"></div>
@@ -1010,7 +1101,6 @@ class AdvancedTimerCard extends HTMLElement {
       until: ref("until"),
       maxHint: ref("maxHint"),
       untilHint: ref("untilHint"),
-      apply: ref("apply"),
       footerMain: ref("footerMain"),
       footerSub: ref("footerSub"),
       error: ref("error"),
@@ -1045,9 +1135,18 @@ class AdvancedTimerCard extends HTMLElement {
       else if (action === "hours-inc") this._adjustDuration(60);
       else if (action === "minutes-dec") this._adjustDuration(-5);
       else if (action === "minutes-inc") this._adjustDuration(5);
-      else if (action === "apply") this._applyCurrent();
       else if (action === "cancel") this._cancelTimer();
     });
+
+    const commitNumericInputs = () => {
+      if (!this._numericDirty) return;
+      this._numericDirty = false;
+      this._clearNumericTimer();
+      this._syncInputs(true);
+      if (this._mode !== "duration") return;
+      const seconds = (this._hours * 60 + this._minutes) * 60;
+      this._applySeconds(seconds);
+    };
 
     const onNumericInput = () => {
       this._error = null;
@@ -1067,24 +1166,35 @@ class AdvancedTimerCard extends HTMLElement {
       } else {
         this._minutes = 0;
       }
+      this._numericDirty = true;
+      this._clearNumericTimer();
+      this._numericTimer = window.setTimeout(commitNumericInputs, 600);
       this._updateDynamic();
     };
 
     this._refs.hours.addEventListener("input", onNumericInput);
     this._refs.minutes.addEventListener("input", onNumericInput);
-    this._refs.hours.addEventListener("blur", () => this._syncInputs(true));
-    this._refs.minutes.addEventListener("blur", () => this._syncInputs(true));
+    this._refs.hours.addEventListener("change", commitNumericInputs);
+    this._refs.minutes.addEventListener("change", commitNumericInputs);
+    this._refs.hours.addEventListener("blur", commitNumericInputs);
+    this._refs.minutes.addEventListener("blur", commitNumericInputs);
+
+    const commitUntilInput = () => {
+      this._untilValue = this._refs.until.value;
+      this._error = null;
+      if (this._mode !== "until" || !this._untilValue) {
+        this._updateDynamic();
+        return;
+      }
+      this._applyUntilSelection();
+    };
 
     this._refs.until.addEventListener("input", () => {
       this._untilValue = this._refs.until.value;
       this._error = null;
       this._updateDynamic();
     });
-    this._refs.until.addEventListener("change", () => {
-      this._untilValue = this._refs.until.value;
-      this._error = null;
-      this._updateDynamic();
-    });
+    this._refs.until.addEventListener("change", commitUntilInput);
   }
 
   _maxSeconds() {
@@ -1130,38 +1240,55 @@ class AdvancedTimerCard extends HTMLElement {
     const next = clamp(current + deltaMinutes, 0, Math.max(0, maxMinutes));
     this._hours = Math.floor(next / 60);
     this._minutes = next % 60;
+    this._numericDirty = false;
+    this._clearNumericTimer();
     this._error = null;
     this._syncInputs(true);
-    this._updateDynamic();
+    if (next > 0) {
+      this._applySeconds(next * 60);
+    } else {
+      this._error = { key: "error_zero" };
+      this._updateDynamic();
+    }
   }
 
   _switchMode(mode) {
     if (mode === this._mode) return;
     const nowMs = Date.now();
+    const entityId = this._config.timer_entity;
+    const stateObj =
+      this._hass && this._hass.states ? this._hass.states[entityId] : null;
+    const active = stateToActiveTimer(stateObj, getTimerDomain(entityId), nowMs);
+    const maxMinutes = Math.floor(this._maxSeconds() / 60);
+
     if (mode === "until") {
-      const seconds = (this._hours * 60 + this._minutes) * 60;
-      if (seconds > 0) {
-        const end = new Date(nowMs + seconds * 1000);
-        end.setSeconds(0, 0);
-        end.setMinutes(Math.round(end.getMinutes() / 5) * 5);
-        if (end.getTime() <= nowMs) end.setMinutes(end.getMinutes() + 5);
-        this._untilValue = dateToHourMinute(end);
+      if (active.active && Number.isFinite(active.endMs)) {
+        this._untilValue = dateToHourMinute(new Date(active.endMs));
       } else {
-        this._untilValue = defaultUntilValue(nowMs);
+        const seconds = (this._hours * 60 + this._minutes) * 60;
+        this._untilValue =
+          seconds > 0
+            ? durationToUntilValue(seconds, nowMs)
+            : defaultUntilValue(nowMs);
       }
     } else {
-      const end = getNextOccurrence(this._untilValue, nowMs);
-      if (end) {
-        const seconds = Math.max(0, Math.round((end.getTime() - nowMs) / 1000));
-        const minutes = Math.min(
-          Math.ceil(seconds / 60),
-          Math.floor(this._maxSeconds() / 60)
+      let minutes = null;
+      if (active.active && active.remainingMs > 0) {
+        minutes = Math.min(
+          Math.ceil(active.remainingMs / 60000),
+          maxMinutes
         );
+      } else {
+        minutes = untilToDurationMinutes(this._untilValue, nowMs, maxMinutes);
+      }
+      if (minutes !== null) {
         this._hours = Math.floor(minutes / 60);
         this._minutes = minutes % 60;
       }
     }
     this._mode = mode;
+    this._numericDirty = false;
+    this._clearNumericTimer();
     this._error = null;
     this._syncModeUI();
     this._syncInputs(true);
@@ -1251,7 +1378,6 @@ class AdvancedTimerCard extends HTMLElement {
       button.disabled = unavailable || presetMinutes * 60 > maxSeconds;
     });
 
-    refs.apply.disabled = unavailable || this._busy;
     refs.cancel.disabled = unavailable || this._busy;
     refs.hours.disabled = unavailable;
     refs.minutes.disabled = unavailable;
@@ -1298,12 +1424,6 @@ class AdvancedTimerCard extends HTMLElement {
           vars: { maxSeconds: selection.maxSeconds },
         });
       }
-
-      const configError =
-        this._config.on_apply !== "none" && !this._config.target_entity;
-      if (!selection.valid || configError) {
-        refs.apply.disabled = true;
-      }
     }
 
     if (active.active) {
@@ -1315,7 +1435,7 @@ class AdvancedTimerCard extends HTMLElement {
         : localize(this._hass, "time_left", {
             remaining: formatRemaining(active.remainingMs),
           });
-    } else if (selection && selection.valid) {
+    } else if (this._busy && selection && selection.valid) {
       refs.footerMain.textContent = formatOnUntil(selection.endMs, this._hass, nowMs);
       refs.footerSub.textContent = localize(this._hass, "for_duration", {
         duration: formatDurationLong(selection.seconds, language),
@@ -1396,24 +1516,20 @@ class AdvancedTimerCard extends HTMLElement {
     }
   }
 
-  async _applyPreset(minutes) {
-    if (this._busy || !this._hass) return;
+  _applyPreset(minutes) {
+    if (!this._hass) return;
     const seconds = minutes * 60;
-    if (seconds > this._maxSeconds()) {
-      this._error = { key: "error_max", vars: { maxSeconds: this._maxSeconds() } };
-      this._updateDynamic();
-      return;
-    }
     this._mode = "duration";
     this._hours = Math.floor(seconds / 3600);
     this._minutes = Math.floor((seconds % 3600) / 60);
+    this._numericDirty = false;
+    this._clearNumericTimer();
     this._syncModeUI();
     this._syncInputs(true);
-    await this._runApply(seconds);
+    this._applySeconds(seconds);
   }
 
-  async _applyCurrent() {
-    if (this._busy || !this._hass) return;
+  _applyUntilSelection() {
     const selection = this._getSelection(Date.now());
     if (!selection.valid) {
       this._error = {
@@ -1423,15 +1539,37 @@ class AdvancedTimerCard extends HTMLElement {
       this._updateDynamic();
       return;
     }
+    this._applySeconds(selection.seconds);
+  }
+
+  _applySeconds(seconds) {
+    if (!this._hass) return;
+    const wholeSeconds = Math.round(Number(seconds) || 0);
+    if (wholeSeconds <= 0) {
+      this._error = { key: "error_zero" };
+      this._updateDynamic();
+      return;
+    }
+    const maxSeconds = this._maxSeconds();
+    if (wholeSeconds > maxSeconds) {
+      this._error = { key: "error_max", vars: { maxSeconds } };
+      this._updateDynamic();
+      return;
+    }
     if (this._config.on_apply !== "none" && !this._config.target_entity) {
       this._error = { key: "error_target_required" };
       this._updateDynamic();
       return;
     }
-    await this._runApply(selection.seconds);
+    this._error = null;
+    this._runApply(wholeSeconds);
   }
 
   async _runApply(seconds) {
+    if (this._busy) {
+      this._pendingSeconds = seconds;
+      return;
+    }
     this._busy = true;
     this._error = null;
     this._updateDynamic();
@@ -1448,7 +1586,13 @@ class AdvancedTimerCard extends HTMLElement {
       };
     } finally {
       this._busy = false;
-      this._updateDynamic();
+      const pending = this._pendingSeconds;
+      this._pendingSeconds = null;
+      if (pending !== null) {
+        await this._runApply(pending);
+      } else {
+        this._updateDynamic();
+      }
     }
   }
 
