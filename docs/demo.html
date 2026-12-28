@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Advanced Timer Card demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --primary-text-color: #e8eaed;
+        --secondary-text-color: #a8adb5;
+        --primary-color: #4fa3ff;
+        --primary-background-color: #0e1116;
+        --card-background-color: #1a1e24;
+        --ha-card-background: #1a1e24;
+        --secondary-background-color: rgba(255, 255, 255, 0.08);
+        --divider-color: rgba(255, 255, 255, 0.16);
+        --error-color: #ff6b5e;
+        --ha-card-border-radius: 16px;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #0e1116;
+        font-family: Roboto, Arial, sans-serif;
+      }
+      .wrap { width: 390px; margin: 0 auto; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <advanced-timer-card id="card"></advanced-timer-card>
+    </div>
+    <script type="module">
+      import "../src/advanced-timer-card.js";
+      const nowIso = new Date().toISOString();
+      const hass = {
+        language: "en",
+        locale: { language: "en", time_format: "24" },
+        states: {
+          "number.sp1_countdown": {
+            entity_id: "number.sp1_countdown",
+            state: "0",
+            last_updated: nowIso,
+            attributes: {
+              friendly_name: "SP1 Boiler Countdown",
+              min: 0,
+              max: 86400,
+              step: 1,
+              unit_of_measurement: "s",
+            },
+          },
+          "switch.sp1_relay": {
+            entity_id: "switch.sp1_relay",
+            state: "on",
+            attributes: { friendly_name: "SP1 Boiler" },
+          },
+        },
+        callService() {
+          return Promise.resolve();
+        },
+      };
+      const card = document.getElementById("card");
+      card.setConfig({
+        type: "custom:advanced-timer-card",
+        timer_entity: "number.sp1_countdown",
+        target_entity: "switch.sp1_relay",
+        on_apply: "turn_on",
+        presets: [15, 30, 60, 120],
+        default_mode: "duration",
+      });
+      card.hass = hass;
+    </script>
+  </body>
+</html>
