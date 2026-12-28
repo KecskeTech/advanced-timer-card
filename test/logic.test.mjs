@@ -6,7 +6,6 @@ import {
   normalizePresets,
   normalizeConfig,
   parseTimeToSeconds,
-  secondsToHms,
   formatDurationLong,
   formatDurationShort,
   formatRemaining,
@@ -23,14 +22,14 @@ import {
 } from "../src/advanced-timer-card.js";
 
 test("version is exported", () => {
-  assert.equal(CARD_VERSION, "0.2.0");
+  assert.equal(CARD_VERSION, "0.3.0");
 });
 
-test("supported timer domains", () => {
-  assert.equal(getTimerDomain("number.sp1_countdown"), "number");
-  assert.equal(getTimerDomain("input_number.timer"), "input_number");
-  assert.equal(getTimerDomain("time.sp7_timer"), "time");
-  assert.equal(getTimerDomain("timer.kettle"), "timer");
+test("only timer helper entities are supported", () => {
+  assert.equal(getTimerDomain("timer.sp1_boiler"), "timer");
+  assert.equal(getTimerDomain("number.sp1_countdown"), "");
+  assert.equal(getTimerDomain("time.sp7_timer"), "");
+  assert.equal(getTimerDomain("input_number.timer"), "");
   assert.equal(getTimerDomain("switch.sp1_relay"), "");
   assert.equal(getTimerDomain(""), "");
 });
@@ -42,33 +41,80 @@ test("presets are parsed and deduplicated", () => {
   assert.deepEqual(normalizePresets(undefined), [15, 30, 60, 120]);
 });
 
-test("config normalization applies defaults", () => {
-  assert.deepEqual(normalizeConfig({ timer_entity: "timer.kettle" }), {
-    timer_entity: "timer.kettle",
-    target_entity: "",
-    on_apply: "none",
+test("config normalization applies timer and switch defaults", () => {
+  assert.deepEqual(normalizeConfig({ timer_entity: "timer.sp1" }), {
+    timer_entity: "timer.sp1",
+    switch_1_entity: "",
+    switch_1_on_start: "none",
+    switch_1_on_finish: "none",
+    switch_2_entity: "",
+    switch_2_on_start: "none",
+    switch_2_on_finish: "none",
     default_mode: "duration",
     presets: [15, 30, 60, 120],
     max_minutes: undefined,
     name: "",
     theme: "default",
   });
-  assert.equal(normalizeConfig({ on_apply: "turn_on" }).on_apply, "turn_on");
-  assert.equal(normalizeConfig({ on_apply: "bad" }).on_apply, "none");
+});
+
+test("switch actions get sensible defaults and validate values", () => {
+  const config = normalizeConfig({
+    timer_entity: "timer.sp1",
+    switch_1_entity: "switch.sp1",
+    switch_2_entity: "switch.sp2",
+  });
+  assert.equal(config.switch_1_on_start, "turn_on");
+  assert.equal(config.switch_1_on_finish, "turn_off");
+  assert.equal(config.switch_2_on_start, "turn_off");
+  assert.equal(config.switch_2_on_finish, "turn_off");
+
+  const custom = normalizeConfig({
+    timer_entity: "timer.sp1",
+    switch_1_entity: "switch.sp1",
+    switch_1_on_start: "turn_off",
+    switch_1_on_finish: "none",
+    switch_2_entity: "switch.sp2",
+    switch_2_on_start: "turn_on",
+    switch_2_on_finish: "turn_off",
+  });
+  assert.equal(custom.switch_1_on_start, "turn_off");
+  assert.equal(custom.switch_1_on_finish, "none");
+  assert.equal(custom.switch_2_on_start, "turn_on");
+  assert.equal(custom.switch_2_on_finish, "turn_off");
+
+  const invalid = normalizeConfig({
+    switch_1_entity: "switch.sp1",
+    switch_1_on_start: "bad",
+  });
+  assert.equal(invalid.switch_1_on_start, "turn_on");
+});
+
+test("legacy target config maps to switch 1", () => {
+  const config = normalizeConfig({
+    timer_entity: "timer.sp1",
+    target_entity: "switch.sp1",
+    on_apply: "turn_off",
+  });
+  assert.equal(config.switch_1_entity, "switch.sp1");
+  assert.equal(config.switch_1_on_start, "turn_off");
+  assert.equal(config.switch_1_on_finish, "turn_off");
+});
+
+test("config mode, max, name and theme", () => {
+  assert.equal(normalizeConfig({ on_apply: "turn_on" }).on_apply, undefined);
   assert.equal(normalizeConfig({ default_mode: "until" }).default_mode, "until");
   assert.equal(normalizeConfig({ max_minutes: "90" }).max_minutes, 90);
   assert.equal(normalizeConfig({ theme: "home-assistant-dark" }).theme, "home-assistant-dark");
   assert.equal(normalizeConfig({ theme: "bad" }).theme, "default");
 });
 
-test("time strings convert both ways", () => {
+test("timer time strings parse", () => {
   assert.equal(parseTimeToSeconds("01:30:00"), 5400);
   assert.equal(parseTimeToSeconds("01:30"), 5400);
   assert.equal(parseTimeToSeconds("00:00:00"), 0);
   assert.equal(parseTimeToSeconds("bad"), null);
   assert.equal(parseTimeToSeconds("01:60:00"), null);
-  assert.equal(secondsToHms(5400), "01:30:00");
-  assert.equal(secondsToHms(5), "00:00:05");
 });
 
 test("duration formatting", () => {
@@ -114,53 +160,10 @@ test("themes provide style only when selected", () => {
   assert.match(light, /--ha-card-background: #ffffff/);
 });
 
-test("maximum seconds from entity attributes and config cap", () => {
-  assert.equal(getMaxSeconds("number", { attributes: { max: 43200 } }), 43200);
-  assert.equal(getMaxSeconds("time", {}), 86399);
-  assert.equal(getMaxSeconds("timer", {}), 86400);
-  assert.equal(
-    getMaxSeconds("timer", {}, { max_minutes: 90 }),
-    5400
-  );
-  assert.equal(
-    getMaxSeconds("number", { attributes: { max: 43200 } }, { max_minutes: 90 }),
-    5400
-  );
-});
-
-test("active timer detection for number entity", () => {
-  const now = new Date(2026, 11, 28, 12, 0, 0).getTime();
-  const state = {
-    state: "600",
-    last_updated: new Date(now).toISOString(),
-    attributes: { max: 86400 },
-  };
-  const active = stateToActiveTimer(state, "number", now);
-  assert.equal(active.active, true);
-  assert.equal(active.rawSeconds, 600);
-  assert.equal(active.endMs, now + 600000);
-
-  const stale = stateToActiveTimer(
-    { state: "600", last_updated: new Date(now - 700000).toISOString() },
-    "number",
-    now
-  );
-  assert.equal(stale.active, false);
-  assert.equal(stale.rawSeconds, 600);
-});
-
-test("active timer detection for time entity", () => {
-  const now = new Date(2026, 11, 28, 12, 0, 0).getTime();
-  const active = stateToActiveTimer(
-    {
-      state: "00:15:00",
-      last_updated: new Date(now - 60000).toISOString(),
-    },
-    "time",
-    now
-  );
-  assert.equal(active.active, true);
-  assert.equal(active.endMs, now - 60000 + 900000);
+test("timer maximum duration defaults to 24h and accepts a cap", () => {
+  assert.equal(getMaxSeconds({}), 86400);
+  assert.equal(getMaxSeconds({ max_minutes: 90 }), 5400);
+  assert.equal(getMaxSeconds({ max_minutes: 2000 }), 86400);
 });
 
 test("active timer detection for timer helper", () => {
@@ -170,26 +173,28 @@ test("active timer detection for timer helper", () => {
       state: "active",
       attributes: { finishes_at: new Date(now + 300000).toISOString() },
     },
-    "timer",
     now
   );
   assert.equal(active.active, true);
   assert.equal(active.endMs, now + 300000);
   assert.equal(active.paused, false);
 
+  const fallback = stateToActiveTimer(
+    { state: "active", attributes: { remaining: "00:05:00" } },
+    now
+  );
+  assert.equal(fallback.active, true);
+  assert.equal(fallback.endMs, now + 300000);
+
   const paused = stateToActiveTimer(
-    {
-      state: "paused",
-      attributes: { remaining: "00:05:00" },
-    },
-    "timer",
+    { state: "paused", attributes: { remaining: "00:05:00" } },
     now
   );
   assert.equal(paused.active, true);
   assert.equal(paused.paused, true);
   assert.equal(paused.rawSeconds, 300);
 
-  const idle = stateToActiveTimer({ state: "idle" }, "timer", now);
+  const idle = stateToActiveTimer({ state: "idle" }, now);
   assert.equal(idle.active, false);
 });
 

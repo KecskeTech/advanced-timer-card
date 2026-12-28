@@ -33,27 +33,31 @@
     </div>
     <script type="module">
       import "../src/advanced-timer-card.js";
-      const nowIso = new Date().toISOString();
+      const now = Date.now();
       const hass = {
         language: "en",
         locale: { language: "en", time_format: "24" },
         states: {
-          "number.sp1_countdown": {
-            entity_id: "number.sp1_countdown",
-            state: "900",
-            last_updated: nowIso,
+          "timer.sp1_boiler": {
+            entity_id: "timer.sp1_boiler",
+            state: "active",
+            last_updated: new Date(now).toISOString(),
             attributes: {
               friendly_name: "SP1 Boiler Countdown",
-              min: 0,
-              max: 86400,
-              step: 1,
-              unit_of_measurement: "s",
+              duration: "00:15:00",
+              remaining: "00:15:00",
+              finishes_at: new Date(now + 15 * 60 * 1000).toISOString(),
             },
           },
-          "switch.sp1_relay": {
-            entity_id: "switch.sp1_relay",
+          "switch.sp1_boiler": {
+            entity_id: "switch.sp1_boiler",
             state: "on",
             attributes: { friendly_name: "SP1 Boiler" },
+          },
+          "switch.sp1_pump": {
+            entity_id: "switch.sp1_pump",
+            state: "off",
+            attributes: { friendly_name: "SP1 Pump" },
           },
         },
         callService() {
@@ -63,9 +67,13 @@
       const card = document.getElementById("card");
       card.setConfig({
         type: "custom:advanced-timer-card",
-        timer_entity: "number.sp1_countdown",
-        target_entity: "switch.sp1_relay",
-        on_apply: "turn_on",
+        timer_entity: "timer.sp1_boiler",
+        switch_1_entity: "switch.sp1_boiler",
+        switch_1_on_start: "turn_on",
+        switch_1_on_finish: "turn_off",
+        switch_2_entity: "switch.sp1_pump",
+        switch_2_on_start: "turn_off",
+        switch_2_on_finish: "turn_off",
         presets: [15, 30, 60, 120],
         default_mode: "duration",
       });

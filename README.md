@@ -1,13 +1,13 @@
 # Advanced Timer Card
 
-One Lovelace card for timer entities. Set how long something stays on, or pick
-the clock time when it turns off.
+One-tap Lovelace card for Home Assistant timer helpers. Put it inside a popup,
+tap a preset, and the timer starts.
 
 ![Advanced Timer Card](docs/screenshot.png)
 
 ## What it does
 
-- Works with `number`, `input_number`, `time`, and `timer` entities.
+- Works with standard Home Assistant `timer.*` helpers.
 - Two modes in one card: **Duration** and **Until time**.
 - No Start button. Tap a preset, press a `+` / `-` button, or finish typing a
   value and the timer starts or updates right away.
@@ -18,9 +18,12 @@ the clock time when it turns off.
   in Until time. Switching back shows the remaining time.
 - Footer shows the result, for example `On until 17:40`, plus the live
   countdown when a timer runs.
-- Optional target entity. Turn it on or off when the timer is applied.
-- Cancel button removes the running timer.
-- GUI editor for all settings, including presets and card theme.
+- Up to two optional switches. Set each switch to turn on, turn off, or do
+  nothing when the timer starts and when it finishes.
+- Cancel button stops the running timer.
+- Uses a normal timer helper, so voice assistants and automations can start,
+  change, or cancel the same timer.
+- GUI editor for all settings, including presets, switches, and card theme.
 - Theme options: current Home Assistant theme, Home Assistant vanilla light,
   or Home Assistant vanilla dark. Set in the card editor, not in the popup.
 - All UI text goes through a translation table, ready for more languages.
@@ -38,12 +41,22 @@ Add this repository in **Settings > Marketplace > Add from link**:
 https://github.com/KecskeTech/advanced-timer-card
 ```
 
-Choose **Dashboard** as the type. Reload the browser after install.
+Reload the browser after install.
 
 Manual install: copy `dist/advanced-timer-card.js` to `config/www/` and add it
 as a JavaScript module resource.
 
 <!-- ha-marketplace:exclude-end -->
+
+## Create a timer helper
+
+Create a timer under **Settings > Devices & services > Helpers > Create
+helper > Timer**. Give it a name, for example `SP1 Boiler Timer`. Home
+Assistant creates an entity such as `timer.sp1_boiler`.
+
+The card passes the duration when it starts the timer. The helper does not need
+a matching countdown entity on the device. Any existing vendor timer or
+countdown entity can stay unused.
 
 ## Configuration
 
@@ -51,9 +64,13 @@ Add the card from the dashboard card picker, or write YAML.
 
 ```yaml
 type: custom:advanced-timer-card
-timer_entity: number.sp1_countdown
-target_entity: switch.sp1_relay
-on_apply: turn_on
+timer_entity: timer.sp1_boiler
+switch_1_entity: switch.sp1_boiler
+switch_1_on_start: turn_on
+switch_1_on_finish: turn_off
+switch_2_entity: switch.sp1_pump
+switch_2_on_start: turn_off
+switch_2_on_finish: turn_off
 presets: [15, 30, 60, 120]
 default_mode: duration
 theme: default
@@ -61,84 +78,75 @@ theme: default
 
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `timer_entity` | string | required | Timer entity to control. |
-| `target_entity` | string | none | Switch or other entity to turn on or off when the timer is applied. |
-| `on_apply` | string | `none` | What to do with `target_entity`: `none`, `turn_on`, or `turn_off`. |
+| `timer_entity` | string | required | Timer helper to control (`timer.*`). |
+| `switch_1_entity` | string | none | First switch or controlled entity. Optional. |
+| `switch_1_on_start` | string | `turn_on` | Action when the timer starts: `none`, `turn_on`, `turn_off`. |
+| `switch_1_on_finish` | string | `turn_off` | Action when the timer finishes: `none`, `turn_on`, `turn_off`. |
+| `switch_2_entity` | string | none | Second switch or controlled entity. Optional. |
+| `switch_2_on_start` | string | `turn_off` | Action when the timer starts: `none`, `turn_on`, `turn_off`. |
+| `switch_2_on_finish` | string | `turn_off` | Action when the timer finishes: `none`, `turn_on`, `turn_off`. |
 | `default_mode` | string | `duration` | Opening mode: `duration` or `until`. |
 | `presets` | list | `[15, 30, 60, 120]` | Preset buttons in minutes. Editable in the GUI. |
-| `max_minutes` | number | entity limit | Optional cap in minutes. Timer helpers default to 1440 minutes. |
+| `max_minutes` | number | `1440` | Optional cap in minutes. The card limit is 24 hours. |
 | `theme` | string | `default` | `default`, `home-assistant-light`, or `home-assistant-dark`. Editable in the GUI. |
 | `name` | string | entity name | Optional card title. |
 
-### Built-in countdown entity
+Action defaults apply when an entity is selected. A switch supports `switch`,
+`light`, `fan`, `input_boolean`, `climate`, `humidifier`, and `water_heater`
+entities.
 
-Works with the countdown entity already on many plugs. The device turns the
-relay off when its countdown ends.
+## Switch actions blueprint
 
-ESPHome / Zigbee2MQTT countdown in seconds:
+The card applies **start actions** immediately. **Finish actions** must run in
+Home Assistant, because a frontend card cannot run while the dashboard is
+closed. The included blueprint also applies switch actions when voice or an
+automation starts or restarts the timer.
 
-```yaml
-type: custom:advanced-timer-card
-timer_entity: number.sp1_countdown
-target_entity: switch.sp1_relay
-on_apply: turn_on
-```
+1. Import the blueprint URL in **Settings > Automations & scenes > Blueprints >
+   Import blueprint**:
 
-Tuya Local timer in `HH:MM:SS`:
+   ```text
+   https://raw.githubusercontent.com/KecskeTech/advanced-timer-card/main/blueprints/automation/advanced_timer_card_switches.yaml
+   ```
 
-```yaml
-type: custom:advanced-timer-card
-timer_entity: time.sp7_timer
-target_entity: switch.sp7
-on_apply: none
-```
+   Or copy `blueprints/automation/advanced_timer_card_switches.yaml` to
+   `config/blueprints/automation/` and reload blueprints.
 
-### Home Assistant timer helper
+2. Create an automation from the **Advanced Timer Card switches** blueprint.
+3. Select the same timer helper, switches, and start/finish actions as in the
+   card editor.
 
-```yaml
-type: custom:advanced-timer-card
-timer_entity: timer.example
-target_entity: switch.example
-on_apply: turn_on
-```
+The blueprint listens for the timer helper's start, restart, and finish events.
+Canceling a timer does not fire the finish event, so finish actions do not run
+on cancel.
 
-A `timer.*` helper only counts down. It does not turn off a device by itself.
-Use an automation on `timer.finished` if the device must turn off at the end:
+## Popup
 
-```yaml
-triggers:
-  - trigger: event
-    event_type: timer.finished
-    event_data:
-      entity_id: timer.example
-actions:
-  - action: homeassistant.turn_off
-    target:
-      entity_id: switch.example
-```
+This card does not open its own popup. It is a regular Lovelace card with no
+additional dependencies. Place `custom:advanced-timer-card` inside the content
+of the popup you already use for the device. The popup and its trigger remain
+part of your dashboard configuration.
 
-The `on_apply` option still runs immediately when the timer starts.
+## Voice and automations
 
-### Long-press popup
+The timer is a standard Home Assistant helper. Use the normal timer services or
+an Assist command to start, change, or cancel it. The card reads the helper
+state, so it shows the live countdown and the current end time after an external
+change.
 
-Keep smart plug popups clean. Send a long press to the popup that holds this
-card:
+To edit a running timer from an automation:
 
 ```yaml
-type: custom:mushroom-template-card
-entity: switch.sp1_relay
-hold_action:
-  action: navigate
-  navigation_path: "#timer-sp1"
+action: timer.change
+target:
+  entity_id: timer.sp1_boiler
+data:
+  duration: "00:10:00"
 ```
 
-Then put `custom:advanced-timer-card` inside the `#timer-sp1` popup.
+The finish blueprint still runs when the changed timer ends.
 
-No Bubble Card hook is needed. This is a normal Lovelace card, so it works
-inside a Bubble Card popup, a vertical stack, or any other popup content. The
-popup stays a dashboard concern. The card only draws the timer controls.
-
-### Theme
+## Theme
 
 Pick the theme in the card editor. Options:
 
@@ -147,6 +155,18 @@ Pick the theme in the card editor. Options:
 - `home-assistant-dark`: Home Assistant vanilla dark colors.
 
 The theme is not shown in the timer popup. It belongs to the card settings.
+
+## Upgrading from 0.2
+
+Version 0.3 uses only timer helpers. `number.*`, `input_number.*`, and `time.*`
+countdown entities are no longer supported. Create a timer helper instead.
+
+Existing `target_entity` and `on_apply` settings map to switch 1:
+
+- `target_entity` becomes `switch_1_entity`.
+- `on_apply: turn_on` or `turn_off` becomes `switch_1_on_start`.
+- `switch_1_on_finish` defaults to `turn_off`.
+- Add the finish blueprint so the switch turns off when the timer ends.
 
 ## Localization
 
@@ -174,37 +194,21 @@ The release asset uses the same file name.
 
 ## How it works
 
-The card is only a frontend. It does not store timers. It reads and writes the
-Home Assistant entity you choose in the editor.
+The card is a frontend for one standard `timer.*` helper. It stores no timer
+data and needs no custom integration or extra dependency.
 
-- Reads entity state from `hass.states`.
-- Reads `max` from countdown number entities.
-- For `timer.*` helpers, reads `finishes_at` or `remaining`.
-- For `number.*` and `time.*`, calculates the end time from the countdown
-  value and `last_updated`.
-
-Services called:
-
-| Entity type | Setting a timer | Cancel |
-| --- | --- | --- |
-| `number.*` | `number.set_value` with seconds | `number.set_value` with `0` |
-| `input_number.*` | `input_number.set_value` with seconds | `input_number.set_value` with `0` |
-| `time.*` | `time.set_value` with `HH:MM:SS` | `time.set_value` with `00:00:00` |
-| `timer.*` | `timer.start` with `duration` in seconds | `timer.cancel` |
-
-Target action, when configured:
-
-- `on_apply: turn_on` calls `homeassistant.turn_on` on `target_entity`.
-- `on_apply: turn_off` calls `homeassistant.turn_off` on `target_entity`.
-- This runs when the timer is applied, before the timer service call.
-
-What the card cannot do:
-
-- It cannot run when the dashboard is closed. No frontend card can.
-- Built-in countdown entities (`number.*`, `time.*`) turn their own device off
-  when the countdown reaches zero.
-- A `timer.*` helper only counts down. Use a `timer.finished` automation to
-  turn the target off when it ends.
+- Reads the helper state from `hass.states`: `idle`, `active`, `paused`,
+  `finishes_at`, and `remaining`.
+- Starts or updates the timer with `timer.start` and a duration in seconds.
+- Cancels the timer with `timer.cancel`.
+- Runs configured start actions immediately with `homeassistant.turn_on` or
+  `homeassistant.turn_off`. The included blueprint also runs start actions on
+  `timer.started` and `timer.restarted` for voice and automation starts.
+- The blueprint runs finish actions with `homeassistant.turn_on` or
+  `homeassistant.turn_off` on `timer.finished`.
+- Cancel stops the timer without `timer.finished`, so finish actions do not run.
+- The card cannot run while the dashboard is closed. Home Assistant runs the
+  finish blueprint without the dashboard.
 
 ## License
 

@@ -1,0 +1,146 @@
+blueprint:
+  name: Advanced Timer Card switches
+  description: >-
+    Runs switch actions when a timer helper starts, restarts, or finishes.
+    Select the same timer helper, switches, and actions as in the Advanced
+    Timer Card editor.
+  domain: automation
+  author: KecskeTech
+  homeassistant:
+    min_version: 2024.1.0
+  input:
+    timer_entity:
+      name: Timer helper
+      description: The timer.* entity controlled by the card.
+      selector:
+        entity:
+          filter:
+            - domain: timer
+    switch_1_entity:
+      name: Switch 1 (optional)
+      description: Leave empty when unused.
+      default: none
+      selector:
+        entity:
+          filter:
+            - domain:
+                - switch
+                - light
+                - fan
+                - input_boolean
+                - climate
+                - humidifier
+                - water_heater
+    switch_1_on_start:
+      name: Switch 1 when timer starts
+      default: turn_on
+      selector:
+        select:
+          options:
+            - label: Do nothing
+              value: none
+            - label: Turn on
+              value: turn_on
+            - label: Turn off
+              value: turn_off
+    switch_1_on_finish:
+      name: Switch 1 when timer finishes
+      default: turn_off
+      selector:
+        select:
+          options:
+            - label: Do nothing
+              value: none
+            - label: Turn on
+              value: turn_on
+            - label: Turn off
+              value: turn_off
+    switch_2_entity:
+      name: Switch 2 (optional)
+      description: Leave empty when unused.
+      default: none
+      selector:
+        entity:
+          filter:
+            - domain:
+                - switch
+                - light
+                - fan
+                - input_boolean
+                - climate
+                - humidifier
+                - water_heater
+    switch_2_on_start:
+      name: Switch 2 when timer starts
+      default: turn_off
+      selector:
+        select:
+          options:
+            - label: Do nothing
+              value: none
+            - label: Turn on
+              value: turn_on
+            - label: Turn off
+              value: turn_off
+    switch_2_on_finish:
+      name: Switch 2 when timer finishes
+      default: turn_off
+      selector:
+        select:
+          options:
+            - label: Do nothing
+              value: none
+            - label: Turn on
+              value: turn_on
+            - label: Turn off
+              value: turn_off
+
+triggers:
+  - trigger: event
+    event_type:
+      - timer.started
+      - timer.restarted
+    event_data:
+      entity_id: !input timer_entity
+    id: start
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: !input timer_entity
+    id: finish
+
+variables:
+  switch_1_entity: !input switch_1_entity
+  switch_1_on_start: !input switch_1_on_start
+  switch_1_on_finish: !input switch_1_on_finish
+  switch_2_entity: !input switch_2_entity
+  switch_2_on_start: !input switch_2_on_start
+  switch_2_on_finish: !input switch_2_on_finish
+
+actions:
+  - variables:
+      switch_1_action: >-
+        {{ switch_1_on_start if trigger.id == 'start' else switch_1_on_finish }}
+      switch_2_action: >-
+        {{ switch_2_on_start if trigger.id == 'start' else switch_2_on_finish }}
+  - if:
+      - condition: template
+        value_template: >-
+          {{ switch_1_entity not in ['', none, 'none']
+             and switch_1_action in ['turn_on', 'turn_off'] }}
+    then:
+      - action: "homeassistant.{{ switch_1_action }}"
+        target:
+          entity_id: "{{ switch_1_entity }}"
+  - if:
+      - condition: template
+        value_template: >-
+          {{ switch_2_entity not in ['', none, 'none']
+             and switch_2_action in ['turn_on', 'turn_off'] }}
+    then:
+      - action: "homeassistant.{{ switch_2_action }}"
+        target:
+          entity_id: "{{ switch_2_entity }}"
+
+mode: queued
+max: 10

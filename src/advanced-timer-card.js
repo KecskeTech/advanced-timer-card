@@ -2,11 +2,11 @@
  * Advanced Timer Card
  * A Home Assistant Lovelace card for controlling countdown timer entities.
  *
- * Version: 0.2.0
+ * Version: 0.3.0
  * License: MIT
  */
 
-export const CARD_VERSION = "0.2.0";
+export const CARD_VERSION = "0.3.0";
 
 /**
  * Localization dictionary.
@@ -19,10 +19,10 @@ export const CARD_VERSION = "0.2.0";
 export const TRANSLATIONS = {
   en: {
     card_name: "Advanced Timer Card",
-    card_description: "Set a countdown or an end time for timer entities.",
-    required_config: "Select a timer entity in the card editor.",
+    card_description: "One-tap timer for a Home Assistant timer helper.",
+    required_config: "Select a timer helper in the card editor.",
     unsupported_entity:
-      "Unsupported timer entity. Use a number, input_number, time, or timer entity.",
+      "Unsupported timer entity. Use a Home Assistant timer helper (timer.*).",
     unavailable: "Timer entity is unavailable.",
     presets_aria: "Timer presets",
     mode_label: "Timer input mode",
@@ -47,12 +47,9 @@ export const TRANSLATIONS = {
     time_left: "{remaining} left",
     time_left_paused: "{remaining} left (paused)",
     for_duration: "for {duration}",
-    timer_set_feedback: "Timer set.",
     error_zero: "Choose a duration longer than zero.",
     error_max: "Maximum timer duration is {duration}.",
     error_until_max: "That end time is more than {duration} away.",
-    error_target_required:
-      "Choose a target entity in the card editor to turn it on or off.",
     error_service: "Could not update timer: {error}",
     error_invalid_time: "Choose a valid end time.",
     duration_hours: "{hours} h",
@@ -62,19 +59,22 @@ export const TRANSLATIONS = {
     duration_short_h: "{hours}h",
     duration_short_m: "{minutes}m",
     duration_short_s: "{seconds}s",
-    editor_timer_entity: "Timer entity",
+    editor_timer_entity: "Timer helper",
     editor_timer_entity_helper:
-      "Use a number, input_number, time, or timer entity.",
-    editor_target_entity: "Target switch or device (optional)",
-    editor_on_apply: "When the timer is applied",
-    editor_on_apply_none: "Only set the timer",
-    editor_on_apply_turn_on: "Turn target on",
-    editor_on_apply_turn_off: "Turn target off",
+      "Pick a Home Assistant timer helper (timer.*). Create one under Settings > Devices & services > Helpers.",
+    editor_switch_1: "Switch 1 (optional)",
+    editor_switch_2: "Switch 2 (optional)",
+    editor_on_start: "When timer starts",
+    editor_on_finish: "When timer finishes",
+    editor_action_none: "Do nothing",
+    editor_action_turn_on: "Turn on",
+    editor_action_turn_off: "Turn off",
+    editor_switches_helper:
+      "Card applies start actions immediately. Install the included blueprint so finish actions run and switch actions also work for voice or automation starts.",
     editor_default_mode: "Default mode",
     editor_presets: "Presets (minutes, comma separated)",
     editor_max_minutes: "Maximum minutes (optional cap)",
-    editor_max_minutes_helper:
-      "Leave empty to use the timer entity limit. Timer helpers default to 1440 minutes.",
+    editor_max_minutes_helper: "Leave empty for the 24 hour card limit.",
     editor_name: "Card title (optional)",
     editor_name_placeholder: "Use the timer entity name",
     editor_theme: "Theme",
@@ -83,12 +83,20 @@ export const TRANSLATIONS = {
     editor_theme_ha_dark: "Home Assistant vanilla dark",
     editor_theme_helper:
       "Appearance only. Set here in the card editor, not inside the timer popup.",
-    editor_target_required:
-      "Select a target entity when using a turn on or turn off action.",
   },
 };
 
-const SUPPORTED_DOMAINS = ["number", "input_number", "time", "timer"];
+const SUPPORTED_DOMAINS = ["timer"];
+const SWITCH_DOMAINS = [
+  "switch",
+  "light",
+  "fan",
+  "input_boolean",
+  "climate",
+  "humidifier",
+  "water_heater",
+];
+const ACTIONS = ["none", "turn_on", "turn_off"];
 const DEFAULT_PRESETS = [15, 30, 60, 120];
 const DEFAULT_MAX_SECONDS = 86400;
 const THEME_IDS = ["default", "home-assistant-light", "home-assistant-dark"];
@@ -187,15 +195,48 @@ export function normalizePresets(value) {
   return result.length ? result : [...DEFAULT_PRESETS];
 }
 
+export function normalizeAction(value, fallback = "none") {
+  return ACTIONS.includes(value) ? value : fallback;
+}
+
 export function normalizeConfig(config) {
   const source = config && typeof config === "object" ? config : {};
   const maxMinutes = Number.parseInt(source.max_minutes, 10);
+  const timerEntity =
+    typeof source.timer_entity === "string" ? source.timer_entity.trim() : "";
+  const legacyTarget =
+    typeof source.target_entity === "string" ? source.target_entity.trim() : "";
+  const switch1 =
+    (typeof source.switch_1_entity === "string"
+      ? source.switch_1_entity.trim()
+      : "") || legacyTarget;
+  const switch2 =
+    typeof source.switch_2_entity === "string" ? source.switch_2_entity.trim() : "";
+  const legacyAction = ACTIONS.includes(source.on_apply)
+    ? source.on_apply
+    : undefined;
+  const switch1StartFallback =
+    legacyAction !== undefined ? legacyAction : switch1 ? "turn_on" : "none";
   return {
-    timer_entity: typeof source.timer_entity === "string" ? source.timer_entity.trim() : "",
-    target_entity: typeof source.target_entity === "string" ? source.target_entity.trim() : "",
-    on_apply: ["none", "turn_on", "turn_off"].includes(source.on_apply)
-      ? source.on_apply
-      : "none",
+    timer_entity: timerEntity,
+    switch_1_entity: switch1,
+    switch_1_on_start: normalizeAction(
+      source.switch_1_on_start,
+      switch1StartFallback
+    ),
+    switch_1_on_finish: normalizeAction(
+      source.switch_1_on_finish,
+      switch1 ? "turn_off" : "none"
+    ),
+    switch_2_entity: switch2,
+    switch_2_on_start: normalizeAction(
+      source.switch_2_on_start,
+      switch2 ? "turn_off" : "none"
+    ),
+    switch_2_on_finish: normalizeAction(
+      source.switch_2_on_finish,
+      switch2 ? "turn_off" : "none"
+    ),
     default_mode: source.default_mode === "until" ? "until" : "duration",
     presets: normalizePresets(source.presets),
     max_minutes: Number.isFinite(maxMinutes) && maxMinutes > 0 ? maxMinutes : undefined,
@@ -219,14 +260,6 @@ export function parseTimeToSeconds(value) {
   }
   if (minutes > 59 || seconds > 59) return null;
   return hours * 3600 + minutes * 60 + seconds;
-}
-
-export function secondsToHms(totalSeconds) {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(safe / 3600);
-  const minutes = Math.floor((safe % 3600) / 60);
-  const seconds = safe % 60;
-  return [hours, minutes, seconds].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
 export function clamp(value, min, max) {
@@ -386,16 +419,8 @@ export function untilToDurationMinutes(
   return Math.min(minutes, Math.max(0, Math.floor(maxMinutes)));
 }
 
-export function getMaxSeconds(domain, stateObj, config = {}) {
+export function getMaxSeconds(config = {}) {
   let max = DEFAULT_MAX_SECONDS;
-  if (domain === "number" || domain === "input_number") {
-    const attributeMax = Number(stateObj && stateObj.attributes && stateObj.attributes.max);
-    max = Number.isFinite(attributeMax) && attributeMax > 0 ? attributeMax : DEFAULT_MAX_SECONDS;
-  } else if (domain === "time") {
-    max = 86399;
-  } else if (domain === "timer") {
-    max = DEFAULT_MAX_SECONDS;
-  }
   const configured = Number(config.max_minutes);
   if (Number.isFinite(configured) && configured > 0) {
     max = Math.min(max, configured * 60);
@@ -403,66 +428,39 @@ export function getMaxSeconds(domain, stateObj, config = {}) {
   return Math.max(0, Math.floor(max));
 }
 
-export function stateToActiveTimer(stateObj, domain, nowMs = Date.now()) {
+export function stateToActiveTimer(stateObj, nowMs = Date.now()) {
   if (!stateObj) {
     return { active: false, paused: false, endMs: null, remainingMs: 0, rawSeconds: 0 };
   }
-  if (domain === "timer") {
-    const state = stateObj.state;
-    if (state === "active") {
-      const finishesAt = stateObj.attributes && stateObj.attributes.finishes_at;
-      let endMs = finishesAt ? Date.parse(finishesAt) : NaN;
-      const remaining = parseTimeToSeconds(stateObj.attributes && stateObj.attributes.remaining);
-      if (!Number.isFinite(endMs) && remaining !== null) {
-        endMs = nowMs + remaining * 1000;
-      }
-      const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - nowMs) : 0;
-      return {
-        active: remainingMs > 0,
-        paused: false,
-        endMs: Number.isFinite(endMs) ? endMs : null,
-        remainingMs,
-        rawSeconds: Math.ceil(remainingMs / 1000),
-      };
+  const state = stateObj.state;
+  if (state === "active") {
+    const finishesAt = stateObj.attributes && stateObj.attributes.finishes_at;
+    let endMs = finishesAt ? Date.parse(finishesAt) : NaN;
+    const remaining = parseTimeToSeconds(stateObj.attributes && stateObj.attributes.remaining);
+    if (!Number.isFinite(endMs) && remaining !== null) {
+      endMs = nowMs + remaining * 1000;
     }
-    if (state === "paused") {
-      const remaining = parseTimeToSeconds(stateObj.attributes && stateObj.attributes.remaining);
-      const rawSeconds = remaining || 0;
-      return {
-        active: rawSeconds > 0,
-        paused: true,
-        endMs: rawSeconds > 0 ? nowMs + rawSeconds * 1000 : null,
-        remainingMs: rawSeconds * 1000,
-        rawSeconds,
-      };
-    }
-    return { active: false, paused: false, endMs: null, remainingMs: 0, rawSeconds: 0 };
+    const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - nowMs) : 0;
+    return {
+      active: remainingMs > 0,
+      paused: false,
+      endMs: Number.isFinite(endMs) ? endMs : null,
+      remainingMs,
+      rawSeconds: Math.ceil(remainingMs / 1000),
+    };
   }
-
-  let rawSeconds = 0;
-  if (domain === "time") {
-    const parsed = parseTimeToSeconds(stateObj.state);
-    rawSeconds = parsed === null ? 0 : parsed;
-  } else {
-    const parsed = Number(stateObj.state);
-    rawSeconds = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  if (state === "paused") {
+    const remaining = parseTimeToSeconds(stateObj.attributes && stateObj.attributes.remaining);
+    const rawSeconds = remaining || 0;
+    return {
+      active: rawSeconds > 0,
+      paused: true,
+      endMs: rawSeconds > 0 ? nowMs + rawSeconds * 1000 : null,
+      remainingMs: rawSeconds * 1000,
+      rawSeconds,
+    };
   }
-
-  if (rawSeconds <= 0) {
-    return { active: false, paused: false, endMs: null, remainingMs: 0, rawSeconds: 0 };
-  }
-
-  const updated = Date.parse(stateObj.last_updated || stateObj.last_changed || "");
-  const anchor = Number.isFinite(updated) ? updated : nowMs;
-  const endMs = anchor + rawSeconds * 1000;
-  const remainingMs = Math.max(0, endMs - nowMs);
-  return {
-    active: remainingMs > 0,
-    paused: false,
-    endMs,
-    remainingMs,
-    rawSeconds,
-  };
+  return { active: false, paused: false, endMs: null, remainingMs: 0, rawSeconds: 0 };
 }
 
 function isUnavailableState(stateObj) {
@@ -734,6 +732,10 @@ class AdvancedTimerCardEditor extends HTMLElement {
 
   _emit(patch) {
     const next = { ...this._config, ...patch };
+    if ("switch_1_entity" in patch || "switch_1_on_start" in patch) {
+      delete next.target_entity;
+      delete next.on_apply;
+    }
     for (const key of Object.keys(next)) {
       if (next[key] === undefined || next[key] === null || next[key] === "") {
         if (key !== "type") delete next[key];
@@ -755,8 +757,19 @@ class AdvancedTimerCardEditor extends HTMLElement {
   _render() {
     const language = getLanguage(this._hass);
     const t = (key, vars) => translate(language, key, vars);
-    const config = this._config;
-    const presets = normalizePresets(config.presets).join(", ");
+    const config = normalizeConfig(this._config);
+    const presets = config.presets.join(", ");
+    const actionOptions = (selected) =>
+      [
+        ["none", "editor_action_none"],
+        ["turn_on", "editor_action_turn_on"],
+        ["turn_off", "editor_action_turn_off"],
+      ]
+        .map(
+          ([value, key]) =>
+            `<option value="${value}"${value === selected ? " selected" : ""}>${escapeHtml(t(key))}</option>`
+        )
+        .join("");
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -766,7 +779,6 @@ class AdvancedTimerCardEditor extends HTMLElement {
         .field { display: flex; flex-direction: column; gap: 5px; }
         label { font-size: 13px; font-weight: 600; color: var(--primary-text-color, #1c1c1c); }
         .helper { font-size: 12px; line-height: 1.35; color: var(--secondary-text-color, #666); }
-        .helper.warning { color: var(--warning-color, #ff9800); }
         input, select {
           width: 100%;
           min-height: 42px;
@@ -780,6 +792,7 @@ class AdvancedTimerCardEditor extends HTMLElement {
         }
         ha-entity-picker { display: block; --mdc-typography-subtitle1-font-size: 14px; }
         .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .switch-block { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--divider-color, rgba(127,127,127,.28)); border-radius: 10px; }
         @media (max-width: 420px) { .row { grid-template-columns: 1fr; } }
       </style>
       <div class="editor">
@@ -788,19 +801,39 @@ class AdvancedTimerCardEditor extends HTMLElement {
           <ha-entity-picker data-ref="timerEntity"></ha-entity-picker>
           <div class="helper">${escapeHtml(t("editor_timer_entity_helper"))}</div>
         </div>
-        <div class="field">
-          <label>${escapeHtml(t("editor_target_entity"))}</label>
-          <ha-entity-picker data-ref="targetEntity"></ha-entity-picker>
+        <div class="switch-block">
+          <div class="field">
+            <label>${escapeHtml(t("editor_switch_1"))}</label>
+            <ha-entity-picker data-ref="switch1Entity"></ha-entity-picker>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>${escapeHtml(t("editor_on_start"))}</label>
+              <select data-ref="switch1Start">${actionOptions(config.switch_1_on_start)}</select>
+            </div>
+            <div class="field">
+              <label>${escapeHtml(t("editor_on_finish"))}</label>
+              <select data-ref="switch1Finish">${actionOptions(config.switch_1_on_finish)}</select>
+            </div>
+          </div>
         </div>
-        <div class="field">
-          <label>${escapeHtml(t("editor_on_apply"))}</label>
-          <select data-ref="onApply">
-            <option value="none">${escapeHtml(t("editor_on_apply_none"))}</option>
-            <option value="turn_on">${escapeHtml(t("editor_on_apply_turn_on"))}</option>
-            <option value="turn_off">${escapeHtml(t("editor_on_apply_turn_off"))}</option>
-          </select>
-          <div class="helper warning" data-ref="targetWarning" hidden>${escapeHtml(t("editor_target_required"))}</div>
+        <div class="switch-block">
+          <div class="field">
+            <label>${escapeHtml(t("editor_switch_2"))}</label>
+            <ha-entity-picker data-ref="switch2Entity"></ha-entity-picker>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>${escapeHtml(t("editor_on_start"))}</label>
+              <select data-ref="switch2Start">${actionOptions(config.switch_2_on_start)}</select>
+            </div>
+            <div class="field">
+              <label>${escapeHtml(t("editor_on_finish"))}</label>
+              <select data-ref="switch2Finish">${actionOptions(config.switch_2_on_finish)}</select>
+            </div>
+          </div>
         </div>
+        <div class="helper">${escapeHtml(t("editor_switches_helper"))}</div>
         <div class="row">
           <div class="field">
             <label>${escapeHtml(t("editor_default_mode"))}</label>
@@ -830,7 +863,7 @@ class AdvancedTimerCardEditor extends HTMLElement {
         </div>
         <div class="field">
           <label>${escapeHtml(t("editor_name"))}</label>
-          <input data-ref="name" type="text" value="${escapeHtml(config.name || "")}" placeholder="${escapeHtml(t("editor_name_placeholder"))}">
+          <input data-ref="name" type="text" value="${escapeHtml(config.name)}" placeholder="${escapeHtml(t("editor_name_placeholder"))}">
         </div>
       </div>
     `;
@@ -843,36 +876,33 @@ class AdvancedTimerCardEditor extends HTMLElement {
       return picker;
     };
 
-    const timerPicker = pickerFor("timerEntity", SUPPORTED_DOMAINS);
-    timerPicker.value = config.timer_entity || "";
-    timerPicker.addEventListener("value-changed", (event) => {
-      this._emit({ timer_entity: event.detail.value || "" });
-    });
+    const bindPicker = (ref, domains, value, key) => {
+      const picker = pickerFor(ref, domains);
+      picker.value = value || "";
+      picker.addEventListener("value-changed", (event) => {
+        this._emit({ [key]: event.detail.value || "" });
+      });
+    };
 
-    const targetPicker = pickerFor("targetEntity", [
-      "switch",
-      "light",
-      "fan",
-      "input_boolean",
-      "climate",
-      "humidifier",
-      "water_heater",
-    ]);
-    targetPicker.value = config.target_entity || "";
-    targetPicker.addEventListener("value-changed", (event) => {
-      this._emit({ target_entity: event.detail.value || "" });
-      this._updateTargetWarning();
-    });
+    bindPicker("timerEntity", SUPPORTED_DOMAINS, config.timer_entity, "timer_entity");
+    bindPicker("switch1Entity", SWITCH_DOMAINS, config.switch_1_entity, "switch_1_entity");
+    bindPicker("switch2Entity", SWITCH_DOMAINS, config.switch_2_entity, "switch_2_entity");
 
-    const onApply = this.shadowRoot.querySelector('[data-ref="onApply"]');
-    onApply.value = config.on_apply || "none";
-    onApply.addEventListener("change", () => {
-      this._emit({ on_apply: onApply.value });
-      this._updateTargetWarning();
-    });
+    const bindActionSelect = (ref, key) => {
+      const select = this.shadowRoot.querySelector(`[data-ref="${ref}"]`);
+      select.value = config[key];
+      select.addEventListener("change", () => {
+        this._emit({ [key]: select.value });
+      });
+    };
+
+    bindActionSelect("switch1Start", "switch_1_on_start");
+    bindActionSelect("switch1Finish", "switch_1_on_finish");
+    bindActionSelect("switch2Start", "switch_2_on_start");
+    bindActionSelect("switch2Finish", "switch_2_on_finish");
 
     const defaultMode = this.shadowRoot.querySelector('[data-ref="defaultMode"]');
-    defaultMode.value = config.default_mode || "duration";
+    defaultMode.value = config.default_mode;
     defaultMode.addEventListener("change", () => {
       this._emit({ default_mode: defaultMode.value });
     });
@@ -885,7 +915,7 @@ class AdvancedTimerCardEditor extends HTMLElement {
     });
 
     const theme = this.shadowRoot.querySelector('[data-ref="theme"]');
-    theme.value = THEME_IDS.includes(config.theme) ? config.theme : "default";
+    theme.value = config.theme;
     theme.addEventListener("change", () => {
       this._emit({ theme: theme.value });
     });
@@ -901,15 +931,6 @@ class AdvancedTimerCardEditor extends HTMLElement {
     nameInput.addEventListener("change", () => {
       this._emit({ name: nameInput.value.trim() });
     });
-
-    this._updateTargetWarning();
-  }
-
-  _updateTargetWarning() {
-    const warning = this.shadowRoot.querySelector('[data-ref="targetWarning"]');
-    if (!warning) return;
-    const action = this._config.on_apply || "none";
-    warning.hidden = action === "none" || Boolean(this._config.target_entity);
   }
 }
 
@@ -936,6 +957,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._numericDirty = false;
     this._numericTimer = null;
     this._pendingSeconds = null;
+    this._activeSignature = "idle";
   }
 
   static getConfigElement() {
@@ -945,7 +967,6 @@ class AdvancedTimerCard extends HTMLElement {
   static getStubConfig() {
     return {
       timer_entity: "",
-      on_apply: "none",
       default_mode: "duration",
       presets: [...DEFAULT_PRESETS],
       theme: "default",
@@ -962,6 +983,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._error = null;
     this._pendingSeconds = null;
     this._numericDirty = false;
+    this._activeSignature = "idle";
     this._clearNumericTimer();
     this._rendered = false;
     this._fullRender();
@@ -1198,12 +1220,7 @@ class AdvancedTimerCard extends HTMLElement {
   }
 
   _maxSeconds() {
-    const domain = getTimerDomain(this._config.timer_entity);
-    const stateObj =
-      this._hass && this._hass.states
-        ? this._hass.states[this._config.timer_entity]
-        : null;
-    return getMaxSeconds(domain, stateObj, this._config);
+    return getMaxSeconds(this._config);
   }
 
   _syncModeUI() {
@@ -1258,7 +1275,7 @@ class AdvancedTimerCard extends HTMLElement {
     const entityId = this._config.timer_entity;
     const stateObj =
       this._hass && this._hass.states ? this._hass.states[entityId] : null;
-    const active = stateToActiveTimer(stateObj, getTimerDomain(entityId), nowMs);
+    const active = stateToActiveTimer(stateObj, nowMs);
     const maxMinutes = Math.floor(this._maxSeconds() / 60);
 
     if (mode === "until") {
@@ -1355,7 +1372,6 @@ class AdvancedTimerCard extends HTMLElement {
     const refs = this._refs;
     const nowMs = Date.now();
     const entityId = this._config.timer_entity;
-    const domain = getTimerDomain(entityId);
     const stateObj =
       this._hass && this._hass.states ? this._hass.states[entityId] : null;
     const unavailable = isUnavailableState(stateObj);
@@ -1386,10 +1402,35 @@ class AdvancedTimerCard extends HTMLElement {
       button.disabled = unavailable;
     });
 
-    const active = stateToActiveTimer(stateObj, domain, nowMs);
+    const active = stateToActiveTimer(stateObj, nowMs);
     const hasTimer = active.rawSeconds > 0 || active.active;
     if (!unavailable && !this._busy) {
       refs.cancel.disabled = !hasTimer;
+    }
+
+    const activeSignature = !active.active
+      ? "idle"
+      : active.paused
+        ? `paused:${active.rawSeconds}`
+        : `end:${Math.round(active.endMs)}`;
+    const focused = this.shadowRoot.activeElement;
+    const editing =
+      focused === refs.hours || focused === refs.minutes || focused === refs.until;
+    if (activeSignature !== this._activeSignature && !this._numericDirty && !editing) {
+      this._activeSignature = activeSignature;
+      if (active.active) {
+        if (Number.isFinite(active.endMs)) {
+          this._untilValue = dateToHourMinute(new Date(active.endMs));
+        }
+        const maxMinutes = Math.max(1, Math.floor(maxSeconds / 60));
+        const minutes = Math.min(
+          maxMinutes,
+          Math.max(1, Math.ceil(active.remainingMs / 60000))
+        );
+        this._hours = Math.floor(minutes / 60);
+        this._minutes = minutes % 60;
+        this._syncInputs(true);
+      }
     }
 
     let selection = null;
@@ -1411,12 +1452,7 @@ class AdvancedTimerCard extends HTMLElement {
         refs.untilHint.textContent = "";
       }
 
-      if (
-        this._config.on_apply !== "none" &&
-        !this._config.target_entity
-      ) {
-        errorText = localize(this._hass, "error_target_required");
-      } else if (this._error) {
+      if (this._error) {
         errorText = this._formatError(this._error);
       } else if (!selection.valid) {
         errorText = this._formatError({
@@ -1456,64 +1492,32 @@ class AdvancedTimerCard extends HTMLElement {
     this._syncInputs(false);
   }
 
-  _targetService(service) {
-    const target = this._config.target_entity;
-    if (!target) return Promise.resolve();
-    return this._hass.callService("homeassistant", service, {
-      entity_id: target,
-    });
+  async _runStartActions() {
+    const actions = [
+      [this._config.switch_1_entity, this._config.switch_1_on_start],
+      [this._config.switch_2_entity, this._config.switch_2_on_start],
+    ];
+    for (const [entityId, action] of actions) {
+      if (!entityId || action === "none") continue;
+      await this._hass.callService("homeassistant", action, {
+        entity_id: entityId,
+      });
+    }
   }
 
   async _setTimer(seconds) {
     const entityId = this._config.timer_entity;
-    const domain = getTimerDomain(entityId);
     const wholeSeconds = Math.max(1, Math.round(seconds));
-    if (domain === "number") {
-      await this._hass.callService("number", "set_value", {
-        entity_id: entityId,
-        value: wholeSeconds,
-      });
-    } else if (domain === "input_number") {
-      await this._hass.callService("input_number", "set_value", {
-        entity_id: entityId,
-        value: wholeSeconds,
-      });
-    } else if (domain === "time") {
-      await this._hass.callService("time", "set_value", {
-        entity_id: entityId,
-        time: secondsToHms(Math.min(wholeSeconds, 86399)),
-      });
-    } else if (domain === "timer") {
-      await this._hass.callService("timer", "start", {
-        entity_id: entityId,
-        duration: wholeSeconds,
-      });
-    }
+    await this._hass.callService("timer", "start", {
+      entity_id: entityId,
+      duration: wholeSeconds,
+    });
   }
 
   async _cancelCurrentTimer() {
-    const entityId = this._config.timer_entity;
-    const domain = getTimerDomain(entityId);
-    if (domain === "number") {
-      await this._hass.callService("number", "set_value", {
-        entity_id: entityId,
-        value: 0,
-      });
-    } else if (domain === "input_number") {
-      await this._hass.callService("input_number", "set_value", {
-        entity_id: entityId,
-        value: 0,
-      });
-    } else if (domain === "time") {
-      await this._hass.callService("time", "set_value", {
-        entity_id: entityId,
-        time: "00:00:00",
-      });
-    } else if (domain === "timer") {
-      await this._hass.callService("timer", "cancel", {
-        entity_id: entityId,
-      });
-    }
+    await this._hass.callService("timer", "cancel", {
+      entity_id: this._config.timer_entity,
+    });
   }
 
   _applyPreset(minutes) {
@@ -1556,11 +1560,6 @@ class AdvancedTimerCard extends HTMLElement {
       this._updateDynamic();
       return;
     }
-    if (this._config.on_apply !== "none" && !this._config.target_entity) {
-      this._error = { key: "error_target_required" };
-      this._updateDynamic();
-      return;
-    }
     this._error = null;
     this._runApply(wholeSeconds);
   }
@@ -1574,11 +1573,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._error = null;
     this._updateDynamic();
     try {
-      if (this._config.on_apply === "turn_on") {
-        await this._targetService("turn_on");
-      } else if (this._config.on_apply === "turn_off") {
-        await this._targetService("turn_off");
-      }
+      await this._runStartActions();
       await this._setTimer(seconds);
     } catch (error) {
       this._error = {
@@ -1633,7 +1628,7 @@ if (typeof window !== "undefined") {
     window.customCards.push({
       type: "advanced-timer-card",
       name: "Advanced Timer Card",
-      description: "Set a countdown or an end time for timer entities.",
+      description: "One-tap timer for a Home Assistant timer helper.",
       preview: false,
       documentationURL:
         "https://github.com/KecskeTech/advanced-timer-card",
