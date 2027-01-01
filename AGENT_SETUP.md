@@ -12,6 +12,22 @@ Configure one timer end to end:
 3. Optional switch actions.
 4. One blueprint automation for finish actions and external starts.
 
+## Quick Path: Card Editor Wizard
+
+If the user can open the dashboard in a browser as a Home Assistant admin:
+
+1. Add `custom:advanced-timer-card` in the target popup or dashboard.
+2. Open the card editor and click **Setup wizard**.
+3. Enter the timer helper name, optional switch entities, and actions.
+4. Click **Create setup**.
+
+The wizard creates the `timer.*` helper, imports the blueprint, creates the
+finish automation, and fills the card config. For later changes, use **Create
+or update finish automation** in the editor.
+
+For API-only or headless setup, use the steps below. Ask the user before
+creating anything.
+
 ## 1. Ask User First
 
 Ask these before writing anything:
@@ -60,6 +76,9 @@ Place `custom:advanced-timer-card` in the existing popup or dashboard card
 list. Do not edit Home Assistant `.storage` files by hand. Use the UI or the
 Home Assistant API. Show the exact card config and get user confirmation before
 saving a change to an existing dashboard.
+
+After the card is saved, the user can also run **Create or update finish
+automation** in the card editor instead of creating the automation by hand.
 
 Replace every placeholder:
 

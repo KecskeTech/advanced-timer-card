@@ -19,10 +19,16 @@ import {
   translate,
   TRANSLATIONS,
   CARD_VERSION,
+  hasSwitchAutomation,
+  buildAutomationKey,
+  buildSwitchAutomationConfig,
+  isHassAdmin,
+  formatHassError,
+  BLUEPRINT_PATH,
 } from "../src/advanced-timer-card.js";
 
 test("version is exported", () => {
-  assert.equal(CARD_VERSION, "0.3.0");
+  assert.equal(CARD_VERSION, "0.4.0");
 });
 
 test("only timer helper entities are supported", () => {
@@ -206,4 +212,80 @@ test("translation system keeps placeholders and falls back to English", () => {
     "2 h"
   );
   assert.equal(TRANSLATIONS.en.card_name, "Advanced Timer Card");
+});
+
+test("switch automation helpers build blueprint config", () => {
+  assert.equal(hasSwitchAutomation({ timer_entity: "timer.test" }), false);
+  assert.equal(
+    hasSwitchAutomation({
+      timer_entity: "timer.test",
+      switch_1_entity: "switch.test",
+      switch_1_on_start: "turn_on",
+      switch_1_on_finish: "turn_off",
+    }),
+    true
+  );
+  assert.equal(
+    hasSwitchAutomation({
+      timer_entity: "timer.test",
+      switch_1_entity: "switch.test",
+      switch_1_on_start: "none",
+      switch_1_on_finish: "none",
+    }),
+    false
+  );
+  assert.equal(
+    hasSwitchAutomation({
+      timer_entity: "timer.test",
+      switch_2_entity: "switch.second",
+      switch_2_on_start: "turn_off",
+      switch_2_on_finish: "turn_off",
+    }),
+    true
+  );
+  assert.equal(buildAutomationKey("timer.sp1_boiler_timer"), "advanced_timer_card_sp1_boiler_timer");
+  assert.equal(buildAutomationKey(""), "advanced_timer_card_timer");
+  assert.deepEqual(
+    buildSwitchAutomationConfig(
+      {
+        switch_1_entity: "switch.test",
+        switch_1_on_start: "turn_on",
+        switch_1_on_finish: "turn_off",
+      },
+      "timer.test",
+      "Test Timer"
+    ),
+    {
+      alias: "Test Timer switches",
+      description: "Switch actions for Advanced Timer Card.",
+      use_blueprint: {
+        path: BLUEPRINT_PATH,
+        input: {
+          timer_entity: "timer.test",
+          switch_1_entity: "switch.test",
+          switch_1_on_start: "turn_on",
+          switch_1_on_finish: "turn_off",
+        },
+      },
+    }
+  );
+  assert.deepEqual(
+    buildSwitchAutomationConfig({}, "timer.test", "").use_blueprint.input,
+    { timer_entity: "timer.test" }
+  );
+  assert.equal(
+    buildSwitchAutomationConfig({}, "timer.test", "").alias,
+    "timer.test switches"
+  );
+});
+
+test("admin and error helpers handle Home Assistant values", () => {
+  assert.equal(isHassAdmin({ user: { is_admin: true } }), true);
+  assert.equal(isHassAdmin({ user: { is_admin: false } }), false);
+  assert.equal(isHassAdmin(null), false);
+  assert.equal(formatHassError({ body: { message: "Bad request" } }), "Bad request");
+  assert.equal(formatHassError({ message: "Boom" }), "Boom");
+  assert.equal(formatHassError({ error: "Denied" }), "Denied");
+  assert.equal(formatHassError("plain"), "plain");
+  assert.equal(formatHassError(null), "Unknown error");
 });

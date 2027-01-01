@@ -29,6 +29,8 @@ and test your setup before relying on it. Use at your own risk.
 - Uses a normal timer helper, so voice assistants and automations can start,
   change, or cancel the same timer.
 - GUI editor for all settings, including presets, switches, and card theme.
+- Setup wizard in the card editor creates the timer helper, imports the
+  blueprint, creates the finish automation, and fills the card config.
 - Theme options: current Home Assistant theme, Home Assistant vanilla light,
   or Home Assistant vanilla dark. Set in the card editor, not in the popup.
 - All UI text goes through a translation table, ready for more languages.
@@ -53,7 +55,29 @@ as a JavaScript module resource.
 
 <!-- ha-marketplace:exclude-end -->
 
-## Create a timer helper
+## Setup wizard
+
+The fastest setup is inside the card editor:
+
+1. Add `Advanced Timer Card` from the dashboard card picker.
+2. Open the card editor and click **Setup wizard**.
+3. Enter a timer helper name, for example `Boiler Timer`.
+4. Pick an optional switch or other controlled entity and its start/finish
+   actions.
+5. Click **Create setup**.
+
+The wizard creates the standard `timer.*` helper, imports the switch
+blueprint, creates the finish automation, and fills the timer and switch
+fields on the card. It needs a Home Assistant admin user, because it uses the
+same WebSocket and automation configuration APIs as the Home Assistant UI.
+
+After changing the timer, switches, or actions later, click **Create or
+update finish automation** in the editor to refresh the automation.
+
+The wizard needs no backend, integration setup, database, or extra service. It
+only writes normal Home Assistant helpers and automations.
+
+## Create a timer helper manually
 
 Create a timer under **Settings > Devices & services > Helpers > Create
 helper > Timer**. Give it a name, for example `SP1 Boiler Timer`. Home
@@ -65,7 +89,8 @@ countdown entity can stay unused.
 
 ## Configuration
 
-Add the card from the dashboard card picker, or write YAML.
+Add the card from the dashboard card picker, use the setup wizard, or write
+YAML.
 
 ```yaml
 type: custom:advanced-timer-card
@@ -166,6 +191,11 @@ Pick the theme in the card editor. Options:
 
 The theme is not shown in the timer popup. It belongs to the card settings.
 
+## Upgrading from 0.3
+
+Version 0.4 adds the setup wizard and the editor button that creates or updates
+the finish automation. Existing card and blueprint configs keep working.
+
 ## Upgrading from 0.2
 
 Version 0.3 uses only timer helpers. `number.*`, `input_number.*`, and `time.*`
@@ -219,6 +249,9 @@ data and needs no custom integration or extra dependency.
 - Cancel stops the timer without `timer.finished`, so finish actions do not run.
 - The card cannot run while the dashboard is closed. Home Assistant runs the
   finish blueprint without the dashboard.
+- Setup wizard uses Home Assistant's own `timer/list`, `timer/create`,
+  `blueprint/import`, `blueprint/save`, and automation config APIs. It stores
+  no data of its own and adds no backend service.
 
 ## License
 

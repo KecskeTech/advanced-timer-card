@@ -6,7 +6,7 @@
  * License: MIT
  */
 
-export const CARD_VERSION = "0.3.0";
+export const CARD_VERSION = "0.4.0";
 
 /**
  * Localization dictionary.
@@ -83,6 +83,43 @@ export const TRANSLATIONS = {
     editor_theme_ha_dark: "Home Assistant vanilla dark",
     editor_theme_helper:
       "Appearance only. Set here in the card editor, not inside the timer popup.",
+    editor_auto_setup: "Setup wizard",
+    editor_auto_setup_helper:
+      "Create the timer helper and finish automation automatically. Home Assistant admin user required.",
+    editor_admin_only:
+      "Setup wizard needs a Home Assistant admin user. Use the manual fields below.",
+    wizard_title: "Setup wizard",
+    wizard_intro:
+      "Creates the timer helper, imports the blueprint, creates the finish automation, and fills this card config.",
+    wizard_timer_name: "Timer helper name",
+    wizard_timer_name_placeholder: "e.g. Boiler Timer",
+    wizard_timer_name_helper:
+      "Home Assistant creates the timer entity ID from this name.",
+    wizard_switch_1: "Switch 1 (optional)",
+    wizard_switch_2: "Switch 2 (optional)",
+    wizard_create: "Create setup",
+    wizard_creating: "Creating setup...",
+    wizard_cancel: "Cancel",
+    wizard_error_name: "Enter a timer helper name.",
+    wizard_error_admin: "Setup wizard needs a Home Assistant admin user.",
+    wizard_error_timer_exists:
+      "Timer helper already exists: {name}. Pick it with the timer helper field instead.",
+    wizard_error_blueprint: "Blueprint import failed: {error}",
+    wizard_error_generic: "Setup failed: {error}",
+    wizard_success:
+      "Setup complete. Timer helper: {timer}. Automation: {automation}.",
+    wizard_success_timer_only:
+      "Setup complete. Timer helper: {timer}. No switch automation needed.",
+    wizard_error_after_timer:
+      "Timer helper created: {timer}. Finish automation failed: {error}. Use the finish automation button below to retry.",
+    editor_save_automation: "Create or update finish automation",
+    editor_save_automation_helper:
+      "Uses this card's timer, switches, and actions. Run again after changing them.",
+    editor_automation_saved: "Finish automation saved: {key}",
+    editor_automation_missing:
+      "Select a timer helper and at least one switch action first.",
+    editor_automation_admin_only:
+      "Finish automation needs a Home Assistant admin user.",
   },
 };
 
@@ -100,6 +137,9 @@ const ACTIONS = ["none", "turn_on", "turn_off"];
 const DEFAULT_PRESETS = [15, 30, 60, 120];
 const DEFAULT_MAX_SECONDS = 86400;
 const THEME_IDS = ["default", "home-assistant-light", "home-assistant-dark"];
+export const BLUEPRINT_PATH = "KecskeTech/advanced_timer_card_switches.yaml";
+export const BLUEPRINT_URL =
+  "https://raw.githubusercontent.com/KecskeTech/advanced-timer-card/main/blueprints/automation/advanced_timer_card_switches.yaml";
 
 /**
  * Built-in card palettes. `default` inherits the active Home Assistant theme.
@@ -243,6 +283,73 @@ export function normalizeConfig(config) {
     name: typeof source.name === "string" ? source.name.trim() : "",
     theme: THEME_IDS.includes(source.theme) ? source.theme : "default",
   };
+}
+
+export function hasSwitchAutomation(config) {
+  const normalized = normalizeConfig(config);
+  const active = (entity, start, finish) =>
+    Boolean(entity) &&
+    [start, finish].some((action) => action === "turn_on" || action === "turn_off");
+  return (
+    active(
+      normalized.switch_1_entity,
+      normalized.switch_1_on_start,
+      normalized.switch_1_on_finish
+    ) ||
+    active(
+      normalized.switch_2_entity,
+      normalized.switch_2_on_start,
+      normalized.switch_2_on_finish
+    )
+  );
+}
+
+export function buildAutomationKey(timerEntity) {
+  const id =
+    String(timerEntity || "")
+      .replace(/^timer\./, "")
+      .replace(/[^a-z0-9_]/gi, "_")
+      .toLowerCase() || "timer";
+  return `advanced_timer_card_${id}`;
+}
+
+export function buildSwitchAutomationConfig(config, timerEntity, timerName) {
+  const normalized = normalizeConfig({ ...(config || {}), timer_entity: timerEntity });
+  const input = { timer_entity: timerEntity };
+  if (normalized.switch_1_entity) {
+    input.switch_1_entity = normalized.switch_1_entity;
+    input.switch_1_on_start = normalized.switch_1_on_start;
+    input.switch_1_on_finish = normalized.switch_1_on_finish;
+  }
+  if (normalized.switch_2_entity) {
+    input.switch_2_entity = normalized.switch_2_entity;
+    input.switch_2_on_start = normalized.switch_2_on_start;
+    input.switch_2_on_finish = normalized.switch_2_on_finish;
+  }
+  const name =
+    (typeof timerName === "string" && timerName.trim()) ||
+    String(timerEntity || "Timer");
+  return {
+    alias: `${name} switches`,
+    description: "Switch actions for Advanced Timer Card.",
+    use_blueprint: {
+      path: BLUEPRINT_PATH,
+      input,
+    },
+  };
+}
+
+export function isHassAdmin(hass) {
+  return Boolean(hass && hass.user && hass.user.is_admin);
+}
+
+export function formatHassError(error) {
+  if (!error) return "Unknown error";
+  if (typeof error === "string") return error;
+  if (error.body && typeof error.body.message === "string") return error.body.message;
+  if (typeof error.message === "string") return error.message;
+  if (typeof error.error === "string") return error.error;
+  return String(error);
 }
 
 export function parseTimeToSeconds(value) {
@@ -711,14 +818,23 @@ class AdvancedTimerCardEditor extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._hass = null;
+    this._wizardOpen = false;
+    this._wizardBusy = false;
+    this._wizardData = null;
+    this._wizardError = "";
+    this._wizardSuccess = "";
+    this._automationBusy = false;
+    this._automationMessage = null;
   }
 
   set hass(hass) {
+    const wasAdmin = isHassAdmin(this._hass);
     this._hass = hass;
     if (!this.shadowRoot) return;
     this.shadowRoot.querySelectorAll("ha-entity-picker").forEach((picker) => {
       picker.hass = hass;
     });
+    if (this._config && isHassAdmin(hass) !== wasAdmin) this._render();
   }
 
   get hass() {
@@ -754,10 +870,321 @@ class AdvancedTimerCardEditor extends HTMLElement {
     );
   }
 
+  _openWizard() {
+    const config = normalizeConfig(this._config);
+    const has1 = Boolean(config.switch_1_entity);
+    const has2 = Boolean(config.switch_2_entity);
+    this._wizardOpen = true;
+    this._wizardError = "";
+    this._wizardSuccess = "";
+    this._wizardData = {
+      name: "",
+      switch_1_entity: config.switch_1_entity || "",
+      switch_1_on_start: has1 ? config.switch_1_on_start : "turn_on",
+      switch_1_on_finish: has1 ? config.switch_1_on_finish : "turn_off",
+      switch_2_entity: config.switch_2_entity || "",
+      switch_2_on_start: has2 ? config.switch_2_on_start : "turn_off",
+      switch_2_on_finish: has2 ? config.switch_2_on_finish : "turn_off",
+    };
+    this._render();
+  }
+
+  _closeWizard() {
+    this._wizardOpen = false;
+    this._wizardData = null;
+    this._wizardError = "";
+    this._render();
+  }
+
+  async _ensureBlueprint() {
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") {
+      throw new Error("Home Assistant WebSocket API unavailable.");
+    }
+    const blueprints = await hass.callWS({
+      type: "blueprint/list",
+      domain: "automation",
+    });
+    if (blueprints && Object.prototype.hasOwnProperty.call(blueprints, BLUEPRINT_PATH)) {
+      return;
+    }
+    let imported;
+    try {
+      imported = await hass.callWS({
+        type: "blueprint/import",
+        url: BLUEPRINT_URL,
+      });
+    } catch (error) {
+      throw new Error(
+        localize(hass, "wizard_error_blueprint", {
+          error: formatHassError(error),
+        })
+      );
+    }
+    if (!imported || typeof imported.raw_data !== "string") {
+      throw new Error(
+        localize(hass, "wizard_error_blueprint", {
+          error: "Invalid import response.",
+        })
+      );
+    }
+    try {
+      await hass.callWS({
+        type: "blueprint/save",
+        domain: "automation",
+        path: BLUEPRINT_PATH,
+        yaml: imported.raw_data,
+        source_url: BLUEPRINT_URL,
+        allow_override: false,
+      });
+    } catch (error) {
+      const message = formatHassError(error);
+      if (!/already_exists|already exists/i.test(message)) throw error;
+    }
+  }
+
+  async _createTimerHelper(name) {
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") {
+      throw new Error("Home Assistant WebSocket API unavailable.");
+    }
+    const items = await hass.callWS({ type: "timer/list" });
+    const existing = Array.isArray(items)
+      ? items.find(
+          (item) =>
+            String(item && item.name ? item.name : "")
+              .trim()
+              .toLowerCase() === name.toLowerCase()
+        )
+      : null;
+    if (existing) {
+      throw new Error(
+        localize(hass, "wizard_error_timer_exists", {
+          name: existing.name || name,
+        })
+      );
+    }
+    const item = await hass.callWS({
+      type: "timer/create",
+      name,
+      icon: "mdi:timer-outline",
+    });
+    if (!item || !item.id) throw new Error("Invalid timer helper response.");
+    return `timer.${item.id}`;
+  }
+
+  async _saveSwitchAutomation(config, timerName) {
+    if (!hasSwitchAutomation(config)) return "";
+    const automation = buildSwitchAutomationConfig(
+      config,
+      config.timer_entity,
+      timerName
+    );
+    await this._ensureBlueprint();
+    const key = buildAutomationKey(config.timer_entity);
+    await this._hass.callApi(
+      "POST",
+      `config/automation/config/${key}`,
+      automation
+    );
+    return key;
+  }
+
+  async _runWizard() {
+    if (this._wizardBusy) return;
+    const data = this._wizardData || {};
+    const name = String(data.name || "").trim();
+    const hass = this._hass;
+    if (!name) {
+      this._wizardError = localize(hass, "wizard_error_name");
+      this._render();
+      return;
+    }
+    if (!isHassAdmin(hass)) {
+      this._wizardError = localize(hass, "wizard_error_admin");
+      this._render();
+      return;
+    }
+    this._wizardBusy = true;
+    this._wizardError = "";
+    this._wizardSuccess = "";
+    this._render();
+
+    let timerEntity = "";
+    let automationKey = "";
+    let automationError = "";
+    try {
+      timerEntity = await this._createTimerHelper(name);
+      const configForSave = normalizeConfig({
+        ...this._config,
+        timer_entity: timerEntity,
+        switch_1_entity: data.switch_1_entity || "",
+        switch_1_on_start: data.switch_1_entity
+          ? data.switch_1_on_start
+          : "",
+        switch_1_on_finish: data.switch_1_entity
+          ? data.switch_1_on_finish
+          : "",
+        switch_2_entity: data.switch_2_entity || "",
+        switch_2_on_start: data.switch_2_entity
+          ? data.switch_2_on_start
+          : "",
+        switch_2_on_finish: data.switch_2_entity
+          ? data.switch_2_on_finish
+          : "",
+      });
+      if (hasSwitchAutomation(configForSave)) {
+        try {
+          automationKey = await this._saveSwitchAutomation(configForSave, name);
+        } catch (error) {
+          automationError = formatHassError(error);
+        }
+      }
+      const patch = {
+        timer_entity: timerEntity,
+        switch_1_entity: configForSave.switch_1_entity || "",
+        switch_1_on_start: configForSave.switch_1_entity
+          ? configForSave.switch_1_on_start
+          : "",
+        switch_1_on_finish: configForSave.switch_1_entity
+          ? configForSave.switch_1_on_finish
+          : "",
+        switch_2_entity: configForSave.switch_2_entity || "",
+        switch_2_on_start: configForSave.switch_2_entity
+          ? configForSave.switch_2_on_start
+          : "",
+        switch_2_on_finish: configForSave.switch_2_entity
+          ? configForSave.switch_2_on_finish
+          : "",
+      };
+      this._wizardOpen = false;
+      this._wizardData = null;
+      this._wizardBusy = false;
+      if (automationError) {
+        this._wizardError = localize(hass, "wizard_error_after_timer", {
+          timer: timerEntity,
+          error: automationError,
+        });
+        this._wizardSuccess = "";
+      } else {
+        this._wizardSuccess = automationKey
+          ? localize(hass, "wizard_success", {
+              timer: timerEntity,
+              automation: automationKey,
+            })
+          : localize(hass, "wizard_success_timer_only", { timer: timerEntity });
+        this._wizardError = "";
+      }
+      this._emit(patch);
+      this._render();
+    } catch (error) {
+      this._wizardBusy = false;
+      this._wizardError = localize(hass, "wizard_error_generic", {
+        error: formatHassError(error),
+      });
+      this._render();
+    }
+  }
+
+  async _saveAutomationFromConfig() {
+    if (this._automationBusy) return;
+    const hass = this._hass;
+    const config = normalizeConfig(this._config);
+    if (!config.timer_entity || !hasSwitchAutomation(config)) {
+      this._automationMessage = {
+        type: "error",
+        text: localize(hass, "editor_automation_missing"),
+      };
+      this._render();
+      return;
+    }
+    if (!isHassAdmin(hass)) {
+      this._automationMessage = {
+        type: "error",
+        text: localize(hass, "editor_automation_admin_only"),
+      };
+      this._render();
+      return;
+    }
+    this._automationBusy = true;
+    this._automationMessage = null;
+    this._render();
+    try {
+      const state = hass.states && hass.states[config.timer_entity];
+      const timerName =
+        (state && state.attributes && state.attributes.friendly_name) || "";
+      const key = await this._saveSwitchAutomation(config, timerName);
+      this._automationMessage = {
+        type: "success",
+        text: localize(hass, "editor_automation_saved", { key }),
+      };
+    } catch (error) {
+      this._automationMessage = {
+        type: "error",
+        text: formatHassError(error),
+      };
+    } finally {
+      this._automationBusy = false;
+      this._render();
+    }
+  }
+
+  _renderWizard(t, data) {
+    const actionOptions = (selected) =>
+      [
+        ["none", "editor_action_none"],
+        ["turn_on", "editor_action_turn_on"],
+        ["turn_off", "editor_action_turn_off"],
+      ]
+        .map(
+          ([value, key]) =>
+            `<option value="${value}"${value === selected ? " selected" : ""}>${escapeHtml(t(key))}</option>`
+        )
+        .join("");
+    const switchBlock = (index, entity, start, finish) => `
+      <div class="switch-block">
+        <div class="field">
+          <label>${escapeHtml(t(index === 1 ? "wizard_switch_1" : "wizard_switch_2"))}</label>
+          <ha-entity-picker data-ref="wizardSwitch${index}"></ha-entity-picker>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>${escapeHtml(t("editor_on_start"))}</label>
+            <select data-ref="wizardSwitch${index}Start">${actionOptions(start)}</select>
+          </div>
+          <div class="field">
+            <label>${escapeHtml(t("editor_on_finish"))}</label>
+            <select data-ref="wizardSwitch${index}Finish">${actionOptions(finish)}</select>
+          </div>
+        </div>
+      </div>`;
+    return `
+      <div class="wizard-backdrop" data-ref="wizardBackdrop">
+        <div class="wizard" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("wizard_title"))}">
+          <h3>${escapeHtml(t("wizard_title"))}</h3>
+          <div class="helper">${escapeHtml(t("wizard_intro"))}</div>
+          ${this._wizardError ? `<div class="banner error">${escapeHtml(this._wizardError)}</div>` : ""}
+          <div class="field">
+            <label>${escapeHtml(t("wizard_timer_name"))}</label>
+            <input data-ref="wizardName" type="text" value="${escapeHtml(data.name || "")}" placeholder="${escapeHtml(t("wizard_timer_name_placeholder"))}">
+            <div class="helper">${escapeHtml(t("wizard_timer_name_helper"))}</div>
+          </div>
+          ${switchBlock(1, data.switch_1_entity, data.switch_1_on_start, data.switch_1_on_finish)}
+          ${switchBlock(2, data.switch_2_entity, data.switch_2_on_start, data.switch_2_on_finish)}
+          ${!isHassAdmin(this._hass) ? `<div class="helper">${escapeHtml(t("wizard_error_admin"))}</div>` : ""}
+          <div class="wizard-actions">
+            <button type="button" class="action secondary-style" data-action="close-wizard">${escapeHtml(t("wizard_cancel"))}</button>
+            <button type="button" class="action" data-action="run-wizard"${this._wizardBusy || !isHassAdmin(this._hass) ? " disabled" : ""}>${escapeHtml(t(this._wizardBusy ? "wizard_creating" : "wizard_create"))}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
   _render() {
     const language = getLanguage(this._hass);
     const t = (key, vars) => translate(language, key, vars);
     const config = normalizeConfig(this._config);
+    const data = this._wizardData || {};
     const presets = config.presets.join(", ");
     const actionOptions = (selected) =>
       [
@@ -793,9 +1220,40 @@ class AdvancedTimerCardEditor extends HTMLElement {
         ha-entity-picker { display: block; --mdc-typography-subtitle1-font-size: 14px; }
         .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .switch-block { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--divider-color, rgba(127,127,127,.28)); border-radius: 10px; }
+        .setup-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--primary-color, #03a9f4); border-radius: 10px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent); }
+        button.action {
+          min-height: 40px;
+          padding: 8px 14px;
+          border-radius: 8px;
+          font: inherit;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+          border: 1px solid var(--primary-color, #03a9f4);
+          background: var(--primary-color, #03a9f4);
+          color: var(--text-primary-color, #fff);
+        }
+        button.action.secondary-style {
+          background: transparent;
+          color: var(--primary-color, #03a9f4);
+        }
+        button.action:disabled { opacity: .6; cursor: default; }
+        .banner { padding: 9px 11px; border-radius: 8px; font-size: 13px; line-height: 1.35; }
+        .banner.error { background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); color: var(--error-color, #db4437); }
+        .banner.success { background: color-mix(in srgb, var(--success-color, #43a047) 14%, transparent); color: var(--success-color, #43a047); }
+        .wizard-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.45); }
+        .wizard { width: min(520px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1c); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+        .wizard h3 { margin: 0; font-size: 17px; }
+        .wizard-actions { display: flex; justify-content: flex-end; gap: 8px; }
         @media (max-width: 420px) { .row { grid-template-columns: 1fr; } }
       </style>
       <div class="editor">
+        <div class="setup-box">
+          <button type="button" class="action" data-action="open-wizard"${this._wizardBusy ? " disabled" : ""}>${escapeHtml(t("editor_auto_setup"))}</button>
+          <div class="helper">${escapeHtml(t(isHassAdmin(this._hass) ? "editor_auto_setup_helper" : "editor_admin_only"))}</div>
+          ${this._wizardSuccess ? `<div class="banner success">${escapeHtml(this._wizardSuccess)}</div>` : ""}
+          ${!this._wizardOpen && this._wizardError ? `<div class="banner error">${escapeHtml(this._wizardError)}</div>` : ""}
+        </div>
         <div class="field">
           <label>${escapeHtml(t("editor_timer_entity"))}</label>
           <ha-entity-picker data-ref="timerEntity"></ha-entity-picker>
@@ -865,7 +1323,17 @@ class AdvancedTimerCardEditor extends HTMLElement {
           <label>${escapeHtml(t("editor_name"))}</label>
           <input data-ref="name" type="text" value="${escapeHtml(config.name)}" placeholder="${escapeHtml(t("editor_name_placeholder"))}">
         </div>
+        <div class="field">
+          <button type="button" class="action secondary-style" data-action="save-automation"${this._automationBusy ? " disabled" : ""}>${escapeHtml(t(this._automationBusy ? "wizard_creating" : "editor_save_automation"))}</button>
+          <div class="helper">${escapeHtml(t(isHassAdmin(this._hass) ? "editor_save_automation_helper" : "editor_automation_admin_only"))}</div>
+          ${this._automationMessage ? `<div class="banner ${this._automationMessage.type}">${escapeHtml(this._automationMessage.text)}</div>` : ""}
+        </div>
       </div>
+      ${
+        this._wizardOpen
+          ? this._renderWizard(t, data)
+          : ""
+      }
     `;
 
     const pickerFor = (name, domains) => {
@@ -931,6 +1399,47 @@ class AdvancedTimerCardEditor extends HTMLElement {
     nameInput.addEventListener("change", () => {
       this._emit({ name: nameInput.value.trim() });
     });
+
+    const openWizard = this.shadowRoot.querySelector('[data-action="open-wizard"]');
+    if (openWizard) openWizard.addEventListener("click", () => this._openWizard());
+    const saveAutomation = this.shadowRoot.querySelector('[data-action="save-automation"]');
+    if (saveAutomation) {
+      saveAutomation.addEventListener("click", () => this._saveAutomationFromConfig());
+    }
+
+    if (this._wizardOpen && this._wizardData) {
+      const wdata = this._wizardData;
+      const wizardName = this.shadowRoot.querySelector('[data-ref="wizardName"]');
+      wizardName.addEventListener("input", () => {
+        wdata.name = wizardName.value;
+      });
+      for (const index of [1, 2]) {
+        const picker = this.shadowRoot.querySelector(`[data-ref="wizardSwitch${index}"]`);
+        picker.hass = this._hass;
+        picker.includeDomains = SWITCH_DOMAINS;
+        picker.allowCustomEntity = false;
+        picker.value = wdata[`switch_${index}_entity`] || "";
+        picker.addEventListener("value-changed", (event) => {
+          wdata[`switch_${index}_entity`] = event.detail.value || "";
+        });
+        for (const suffix of ["Start", "Finish"]) {
+          const key = `switch_${index}_on_${suffix.toLowerCase()}`;
+          const select = this.shadowRoot.querySelector(`[data-ref="wizardSwitch${index}${suffix}"]`);
+          select.value = wdata[key] || (suffix === "Start" && index === 1 ? "turn_on" : "turn_off");
+          select.addEventListener("change", () => {
+            wdata[key] = select.value;
+          });
+        }
+      }
+      const backdrop = this.shadowRoot.querySelector('[data-ref="wizardBackdrop"]');
+      backdrop.addEventListener("click", (event) => {
+        if (event.target === backdrop) this._closeWizard();
+      });
+      const cancelWizard = this.shadowRoot.querySelector('[data-action="close-wizard"]');
+      cancelWizard.addEventListener("click", () => this._closeWizard());
+      const runWizard = this.shadowRoot.querySelector('[data-action="run-wizard"]');
+      runWizard.addEventListener("click", () => this._runWizard());
+    }
   }
 }
 
