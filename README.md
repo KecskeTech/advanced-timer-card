@@ -137,9 +137,9 @@ data:
 
 ## Options
 
-- **Style**: `default` (classic) or `home-assistant` (vanilla HA surfaces, icon colors, underlined tabs, outlined controls). Theme controls colors only.
+- **Style**: `default` (classic) or `home-assistant` (native Home Assistant look using real `ha-card` and native controls). Theme controls colors only.
 - **Theme**: `default` (inherit HA), `home-assistant-light`, or `home-assistant-dark`.
-- **Chips**: show entity states next to the title; `show_name: true` shows the friendly name. State uses HA formatting and appends the unit when available.
+- **Chips**: show entity states right of the title; `show_name: true` shows the friendly name. Add, remove, and toggle chips in the GUI editor. State uses HA formatting and appends the unit when available.
 - **Time format**: `auto` follows HA `hass.locale.time_format`, then browser locale; `24` and `12` override displayed end times. The native `Until` time picker follows browser/OS locale; its value is always `HH:mm`.
 - **Time zone**: uses `hass.locale.time_zone`, then `hass.config.time_zone`, then browser local time. Running timers use UTC `finishes_at`; Until wall-clock times are interpreted in the HA timezone. Change HA account timezone to follow another local zone while traveling.
 - All options above are editable in the card editor.

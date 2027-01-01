@@ -6,6 +6,11 @@ Home Assistant. Keep it flexible. Do not reuse entity IDs from examples.
 This guide assumes a Home Assistant MCP server is configured so your agent can
 read and edit entities, dashboards, helpers, and automations.
 
+Priority: keep Advanced Timer Card human-friendly. Every card option must be
+configurable in the card editor GUI, simple to understand, and usable without
+an agent. Use an agent only to help or explain, never as the only way to
+configure the card.
+
 ## Goal
 
 Configure one timer end to end:
@@ -158,6 +163,8 @@ Check all items and report results to the user:
 
 ## Rules
 
+- Human-friendly is a priority: every card option, including chips, style,
+  theme, and time format, must stay configurable in the GUI card editor.
 - One card per timer. Multiple timers per dashboard are fine.
 - Ask before reusing, replacing, or removing existing entities or automations.
 - Keep card config and blueprint inputs identical.

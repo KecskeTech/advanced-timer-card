@@ -2,11 +2,11 @@
  * Advanced Timer Card
  * A Home Assistant Lovelace card for controlling countdown timer entities.
  *
- * Version: 0.5.1
+ * Version: 0.5.2
  * License: MIT
  */
 
-export const CARD_VERSION = "0.5.1";
+export const CARD_VERSION = "0.5.2";
 
 /**
  * Localization dictionary.
@@ -77,12 +77,12 @@ export const TRANSLATIONS = {
     editor_max_minutes_helper: "Leave empty for the 24 hour card limit.",
     editor_name: "Card title (optional)",
     editor_name_placeholder: "Use the timer entity name",
-    editor_theme: "Theme",
+    editor_theme: "Color theme",
     editor_theme_default: "Current Home Assistant theme",
     editor_theme_ha_light: "Home Assistant vanilla light",
     editor_theme_ha_dark: "Home Assistant vanilla dark",
     editor_theme_helper:
-      "Appearance only. Set here in the card editor, not inside the timer popup.",
+      "Colors only. Choose Native Home Assistant under Style for the native look.",
     editor_time_format: "Time format",
     editor_time_format_auto: "Auto (Home Assistant setting)",
     editor_time_format_24: "24-hour",
@@ -127,10 +127,10 @@ export const TRANSLATIONS = {
     editor_automation_admin_only:
       "Finish automation needs a Home Assistant admin user.",
     editor_style: "Style",
-    editor_style_default: "Default (classic)",
-    editor_style_home_assistant: "Home Assistant vanilla",
+    editor_style_default: "Classic (current)",
+    editor_style_home_assistant: "Native Home Assistant",
     editor_style_helper:
-      "Appearance layout. Theme below controls only the color palette.",
+      "Native uses a real Home Assistant card and controls. Theme below only changes colors.",
     editor_chips: "Chips (optional)",
     editor_chips_helper:
       "Show entity states next to the card title. Add an entity and enable Show name if needed.",
@@ -1071,69 +1071,180 @@ const CARD_STYLES = `
     line-height: 1.4;
   }
 
-  /* Vanilla Home Assistant style */
-  .card.style-home-assistant {
-    border-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px));
-    background: var(--ha-card-background, var(--card-background-color, #fff));
-    border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
-    box-shadow: var(--ha-card-box-shadow, none);
+  /* Native Home Assistant style: ha-card supplies the native surface. */
+  .native-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ha-space-4, 16px);
+    padding: var(--ha-space-4, 16px);
+    color: var(--primary-text-color);
+    font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, sans-serif));
+    font-size: var(--ha-font-size-m, 14px);
+    box-sizing: border-box;
   }
-  .card.style-home-assistant .header-icon {
-    color: var(--text-primary-color, #fff);
-    background: var(--primary-color, #03a9f4);
+  .native-card .header {
+    display: flex;
+    align-items: center;
+    gap: var(--ha-space-3, 12px);
+    min-width: 0;
   }
-  .card.style-home-assistant .preset {
-    border-radius: var(--ha-border-radius-md, 8px);
-    border: 1px solid var(--divider-color, rgba(127,127,127,.28));
-    background: transparent;
-    font-weight: 500;
+  .native-header-icon {
+    flex: 0 0 auto;
+    --tile-icon-size: 36px;
+    --tile-icon-color: var(--primary-color);
+    --mdc-icon-size: 24px;
   }
-  .card.style-home-assistant .preset:hover:not(:disabled) {
-    background: var(--secondary-background-color, rgba(127,127,127,.12));
+  .native-card .title {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: var(--ha-font-size-l, 16px);
+    font-weight: var(--ha-font-weight-medium, 500);
+    line-height: var(--ha-line-height-condensed, 1.2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .card.style-home-assistant .mode-switch {
-    padding: 0;
-    gap: 0;
-    border-radius: 0;
-    background: transparent;
-    border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.28));
-  }
-  .card.style-home-assistant .mode-btn {
-    border-radius: 0;
-    background: transparent;
-    color: var(--secondary-text-color, #666);
-    font-weight: 500;
-  }
-  .card.style-home-assistant .mode-btn[aria-selected="true"] {
-    background: transparent;
-    color: var(--primary-color, #03a9f4);
-    box-shadow: inset 0 -3px 0 var(--primary-color, #03a9f4);
-  }
-  .card.style-home-assistant .stepper-btn {
-    border-radius: var(--ha-border-radius-md, 8px);
-    background: transparent;
-    border: 1px solid var(--divider-color, rgba(127,127,127,.28));
-  }
-  .card.style-home-assistant .stepper-input,
-  .card.style-home-assistant .until-input {
-    border-radius: var(--ha-border-radius-md, 8px);
-    background: var(--card-background-color, transparent);
-  }
-  .card.style-home-assistant .secondary {
-    border-radius: 20px;
-    padding-left: 16px;
-    padding-right: 16px;
-    color: var(--primary-color, #03a9f4);
-    border-color: var(--divider-color, rgba(127,127,127,.28));
-  }
-  .card.style-home-assistant .secondary:hover:not(:disabled) {
-    color: var(--primary-color, #03a9f4);
-    border-color: var(--primary-color, #03a9f4);
-  }
-  .card.style-home-assistant .chip {
-    border-radius: var(--ha-border-radius-md, 8px);
+  .native-card .chip {
     height: 24px;
+    border: 0;
+    border-radius: var(--ha-border-radius-pill, 999px);
+    background: var(--ha-color-fill-neutral-normal-resting, var(--secondary-background-color, rgba(127,127,127,.12)));
+    font-size: var(--ha-font-size-xs, 11px);
   }
+  .native-card .presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+    gap: var(--ha-space-2, 8px);
+  }
+  .native-preset { width: 100%; }
+  .native-mode-switch {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--divider-color);
+  }
+  .native-mode-btn {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding: 0 var(--ha-space-2, 8px);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    background: transparent;
+    color: var(--secondary-text-color);
+    font: inherit;
+    font-size: var(--ha-font-size-m, 14px);
+    font-weight: var(--ha-font-weight-medium, 500);
+    cursor: pointer;
+    transition: color var(--ha-animation-duration-fast, .15s) ease;
+  }
+  .native-mode-btn[aria-selected="true"] {
+    color: var(--primary-color);
+    border-bottom-color: var(--primary-color);
+  }
+  .native-mode-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .native-stepper-btn {
+    --ha-icon-button-size: 40px;
+    --mdc-icon-size: 20px;
+    color: var(--primary-text-color);
+  }
+  .native-stepper-btn[disabled] { opacity: .38; pointer-events: none; }
+  .native-card .stepper-label {
+    color: var(--secondary-text-color);
+    font-size: var(--ha-font-size-m, 14px);
+  }
+  .native-card .stepper-input {
+    width: 100%;
+    height: 40px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--ha-border-radius-md, 8px);
+    background: var(--ha-color-fill-neutral-normal-resting, var(--secondary-background-color, rgba(127,127,127,.12)));
+    color: var(--primary-text-color);
+    text-align: center;
+    font: inherit;
+    font-size: var(--ha-font-size-l, 16px);
+    font-weight: var(--ha-font-weight-medium, 500);
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  .native-card .stepper-input::-webkit-inner-spin-button,
+  .native-card .stepper-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .native-card .unit {
+    color: var(--secondary-text-color);
+    font-size: var(--ha-font-size-s, 12px);
+    min-width: 24px;
+  }
+  .native-card .hint {
+    margin-top: var(--ha-space-1, 4px);
+    color: var(--secondary-text-color);
+    font-size: var(--ha-font-size-s, 12px);
+    line-height: 1.35;
+  }
+  .native-card .until-label {
+    color: var(--secondary-text-color);
+    font-size: var(--ha-font-size-m, 14px);
+  }
+  .native-card .until-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--ha-border-radius-md, 8px);
+    background: var(--ha-color-fill-neutral-normal-resting, var(--secondary-background-color, rgba(127,127,127,.12)));
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: var(--ha-font-size-l, 16px);
+    font-weight: var(--ha-font-weight-medium, 500);
+  }
+  .native-card .stepper-input:focus,
+  .native-card .until-input:focus {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--primary-color);
+  }
+  .native-card .footer-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--ha-space-3, 12px);
+  }
+  .native-card .footer {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    padding-top: 0;
+  }
+  .native-card .footer-actions {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--ha-space-3, 12px);
+  }
+  .native-card .footer-main {
+    font-size: var(--ha-font-size-m, 14px);
+    font-weight: var(--ha-font-weight-medium, 500);
+    line-height: 1.25;
+  }
+  .native-card .footer-sub {
+    font-size: var(--ha-font-size-s, 12px);
+    line-height: 1.25;
+    min-height: 15px;
+    color: var(--secondary-text-color);
+  }
+  .native-card .error {
+    max-width: 220px;
+    padding: 7px 9px;
+    border-radius: var(--ha-border-radius-md, 8px);
+    font-size: var(--ha-font-size-s, 12px);
+  }
+  .native-cancel {
+    --ha-button-height: 40px;
+  }
+  .native-cancel ha-icon { --mdc-icon-size: 18px; }
+  .native-card .panel[hidden] { display: none; }
 
   /* Desktop: 6 grid rows give comfortable spacing and still fit the Cancel button. */
   @media (min-width: 768px) {
@@ -2058,39 +2169,71 @@ class AdvancedTimerCard extends HTMLElement {
       this._config.name ||
       (stateObj && stateObj.attributes && stateObj.attributes.friendly_name) ||
       entityId;
+    const isNative = this._config.style === "home-assistant";
     const presetsHtml = this._config.presets
       .map((minutes) => {
         const label = formatDurationShort(minutes * 60, this._language);
+        if (isNative) {
+          return `<ha-button class="native-preset" appearance="outlined" variant="neutral" data-preset="${minutes}">${escapeHtml(label)}</ha-button>`;
+        }
         return `<button type="button" class="preset" data-preset="${minutes}">${escapeHtml(label)}</button>`;
       })
       .join("");
+    const presetsAria = escapeHtml(localize(this._hass, "presets_aria"));
+    const modeAria = escapeHtml(localize(this._hass, "mode_label"));
+    const durationLabel = escapeHtml(localize(this._hass, "mode_duration"));
+    const untilLabel = escapeHtml(localize(this._hass, "mode_until"));
+    const iconHtml = isNative
+      ? `<ha-tile-icon class="native-header-icon" icon="mdi:timer-outline"></ha-tile-icon>`
+      : `<div class="header-icon">${renderIcon("timer", 21)}</div>`;
+    const modeHtml = isNative
+      ? `<div class="native-mode-switch" role="tablist" aria-label="${modeAria}">
+          <button type="button" class="native-mode-btn" role="tab" data-mode="duration" aria-selected="false">${durationLabel}</button>
+          <button type="button" class="native-mode-btn" role="tab" data-mode="until" aria-selected="false">${untilLabel}</button>
+        </div>`
+      : `<div class="mode-switch" role="tablist" aria-label="${modeAria}">
+          <button type="button" class="mode-btn" role="tab" data-mode="duration" aria-selected="false">${durationLabel}</button>
+          <button type="button" class="mode-btn" role="tab" data-mode="until" aria-selected="false">${untilLabel}</button>
+        </div>`;
+    const stepperButton = (action, labelKey, nativeIcon) => {
+      const aria = escapeHtml(localize(this._hass, labelKey));
+      if (isNative) {
+        return `<ha-icon-button class="native-stepper-btn" data-action="${action}" label="${aria}"><ha-icon icon="${nativeIcon}"></ha-icon></ha-icon-button>`;
+      }
+      const glyph = action.endsWith("-dec") ? "−" : "+";
+      return `<button type="button" class="stepper-btn" data-action="${action}" aria-label="${aria}">${glyph}</button>`;
+    };
+    const cancelHtml = isNative
+      ? `<ha-button class="native-cancel" data-ref="cancel" data-action="cancel" appearance="outlined" variant="neutral"><ha-icon slot="start" icon="mdi:stop-circle-outline"></ha-icon>${escapeHtml(localize(this._hass, "cancel_timer"))}</ha-button>`
+      : `<button type="button" class="secondary" data-ref="cancel" data-action="cancel">${renderIcon("stop", 16)}${escapeHtml(localize(this._hass, "cancel_timer"))}</button>`;
+    const wrapperOpen = isNative
+      ? `<ha-card class="native-card style-home-assistant"${themeStyle}>`
+      : `<div class="card ${styleClass}"${themeStyle}>`;
+    const wrapperClose = isNative ? `</ha-card>` : `</div>`;
 
     this.shadowRoot.innerHTML = `
       <style>${CARD_STYLES}</style>
-      <div class="card ${styleClass}"${themeStyle}>
+      ${wrapperOpen}
         <div class="header">
-          <div class="header-icon">${renderIcon("timer", 21)}</div>
+          ${iconHtml}
           <div class="title" data-ref="title">${escapeHtml(title)}</div>
           <div class="chips" data-ref="chips">${chipsHtml}</div>
         </div>
-        <div class="presets" data-ref="presets" aria-label="${escapeHtml(localize(this._hass, "presets_aria"))}">${presetsHtml}</div>
-        <div class="mode-switch" role="tablist" aria-label="${escapeHtml(localize(this._hass, "mode_label"))}">
-          <button type="button" class="mode-btn" role="tab" data-mode="duration" aria-selected="false">${escapeHtml(localize(this._hass, "mode_duration"))}</button>
-          <button type="button" class="mode-btn" role="tab" data-mode="until" aria-selected="false">${escapeHtml(localize(this._hass, "mode_until"))}</button>
-        </div>
+        <div class="presets" data-ref="presets" aria-label="${presetsAria}">${presetsHtml}</div>
+        ${modeHtml}
         <div class="panel" data-ref="durationPanel">
           <div class="stepper-row">
             <span class="stepper-label">${escapeHtml(localize(this._hass, "hours"))}</span>
-            <button type="button" class="stepper-btn" data-action="hours-dec" aria-label="${escapeHtml(localize(this._hass, "decrease_hours"))}">−</button>
+            ${stepperButton("hours-dec", "decrease_hours", "mdi:minus")}
             <input class="stepper-input" data-ref="hours" type="number" inputmode="numeric" min="0" step="1" aria-label="${escapeHtml(localize(this._hass, "hours"))}">
-            <button type="button" class="stepper-btn" data-action="hours-inc" aria-label="${escapeHtml(localize(this._hass, "increase_hours"))}">+</button>
+            ${stepperButton("hours-inc", "increase_hours", "mdi:plus")}
             <span class="unit">${escapeHtml(localize(this._hass, "hour_short"))}</span>
           </div>
           <div class="stepper-row">
             <span class="stepper-label">${escapeHtml(localize(this._hass, "minutes"))}</span>
-            <button type="button" class="stepper-btn" data-action="minutes-dec" aria-label="${escapeHtml(localize(this._hass, "decrease_minutes"))}">−</button>
+            ${stepperButton("minutes-dec", "decrease_minutes", "mdi:minus")}
             <input class="stepper-input" data-ref="minutes" type="number" inputmode="numeric" min="0" max="59" step="1" aria-label="${escapeHtml(localize(this._hass, "minutes"))}">
-            <button type="button" class="stepper-btn" data-action="minutes-inc" aria-label="${escapeHtml(localize(this._hass, "increase_minutes"))}">+</button>
+            ${stepperButton("minutes-inc", "increase_minutes", "mdi:plus")}
             <span class="unit">${escapeHtml(localize(this._hass, "minute_short"))}</span>
           </div>
           <div class="hint" data-ref="maxHint"></div>
@@ -2107,15 +2250,15 @@ class AdvancedTimerCard extends HTMLElement {
           </div>
           <div class="footer-actions">
             <div class="error" data-ref="error" hidden></div>
-            <button type="button" class="secondary" data-ref="cancel" data-action="cancel">${renderIcon("stop", 16)}${escapeHtml(localize(this._hass, "cancel_timer"))}</button>
+            ${cancelHtml}
           </div>
         </div>
-      </div>
+      ${wrapperClose}
     `;
 
     const ref = (name) => this.shadowRoot.querySelector(`[data-ref="${name}"]`);
     this._refs = {
-      root: this.shadowRoot.querySelector(".card"),
+      root: this.shadowRoot.querySelector(".card, .native-card"),
       title: ref("title"),
       presets: ref("presets"),
       durationPanel: ref("durationPanel"),
@@ -2412,9 +2555,11 @@ class AdvancedTimerCard extends HTMLElement {
     refs.hours.disabled = unavailable;
     refs.minutes.disabled = unavailable;
     refs.until.disabled = unavailable;
-    refs.root.querySelectorAll(".stepper-btn, .mode-btn").forEach((button) => {
-      button.disabled = unavailable;
-    });
+    refs.root
+      .querySelectorAll(".stepper-btn, .mode-btn, .native-stepper-btn, .native-mode-btn")
+      .forEach((button) => {
+        button.disabled = unavailable;
+      });
 
     const active = stateToActiveTimer(stateObj, nowMs);
     const hasTimer = active.rawSeconds > 0 || active.active;

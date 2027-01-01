@@ -36,7 +36,7 @@ import {
 } from "../src/advanced-timer-card.js";
 
 test("version is exported", () => {
-  assert.equal(CARD_VERSION, "0.5.1");
+  assert.equal(CARD_VERSION, "0.5.2");
 });
 
 test("only timer helper entities are supported", () => {

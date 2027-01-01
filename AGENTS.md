@@ -24,6 +24,7 @@ Home Assistant Lovelace card. Controls standard `timer.*` helpers. No runtime de
 - Bump version in `src/advanced-timer-card.js` and `package.json` together.
 - Release: tag `vX.Y.Z`, upload `dist/advanced-timer-card.js` as asset.
 - README in English. Caveman style allowed, keep readable.
+- Human-friendly UX priority. Every card option must be configurable in the GUI card editor, simple, and usable without an agent.
 - User speaks Hungarian. Reply in Hungarian, terse.
 
 ## Files
