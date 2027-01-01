@@ -3,6 +3,9 @@
 Instructions for an AI agent helping a user configure Advanced Timer Card in
 Home Assistant. Keep it flexible. Do not reuse entity IDs from examples.
 
+This guide assumes a Home Assistant MCP server is configured so your agent can
+read and edit entities, dashboards, helpers, and automations.
+
 ## Goal
 
 Configure one timer end to end:
