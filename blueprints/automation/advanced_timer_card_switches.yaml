@@ -6,6 +6,7 @@ blueprint:
     Timer Card editor.
   domain: automation
   author: KecskeTech
+  source_url: https://raw.githubusercontent.com/KecskeTech/advanced-timer-card/main/blueprints/automation/advanced_timer_card_switches.yaml
   homeassistant:
     min_version: 2024.1.0
   input:

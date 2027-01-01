@@ -5,6 +5,11 @@ tap a preset, and the timer starts.
 
 ![Advanced Timer Card](docs/screenshot.png)
 
+## Disclaimer
+
+This project was vibe coded. It comes as-is, with no warranty. Review the code
+and test your setup before relying on it. Use at your own risk.
+
 ## What it does
 
 - Works with standard Home Assistant `timer.*` helpers.
@@ -94,6 +99,11 @@ theme: default
 Action defaults apply when an entity is selected. A switch supports `switch`,
 `light`, `fan`, `input_boolean`, `climate`, `humidifier`, and `water_heater`
 entities.
+
+## Agent setup
+
+Point your AI agent at [AGENT_SETUP.md](AGENT_SETUP.md). It lists what to ask
+the user and how to configure the timer helper, card, and blueprint.
 
 ## Switch actions blueprint
 
