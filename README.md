@@ -39,8 +39,13 @@ and test your setup before relying on it. Use at your own risk.
   entity name per chip when needed.
 - The hours and minutes fields show the real timer state. Idle shows `0 / 0`,
   and a running timer mirrors the remaining time.
-- Compact desktop layout keeps the Cancel button visible inside the default
-  popup height. Mobile keeps the larger touch layout.
+- Compact desktop layout with comfortable spacing keeps the Cancel button
+  visible inside the popup height. Mobile keeps the larger touch layout.
+- Time format setting: `auto`, `24`, or `12`. `auto` follows Home Assistant
+  locale `time_format`, falling back to browser locale.
+- Uses the Home Assistant configured time zone for displayed end times and
+  Until calculations. Duration and remaining time are epoch-based, so travel
+  across time zones does not break a running timer.
 - All UI text goes through a translation table, ready for more languages.
   English is included now.
 
@@ -113,6 +118,7 @@ presets: [15, 30, 60, 120]
 default_mode: duration
 theme: default
 style: default
+time_format: auto
 # Optional chips next to the title:
 # chips:
 #   - entity: sensor.example_power
@@ -133,6 +139,7 @@ style: default
 | `max_minutes` | number | `1440` | Optional cap in minutes. The card limit is 24 hours. |
 | `theme` | string | `default` | `default`, `home-assistant-light`, or `home-assistant-dark`. Editable in the GUI. |
 | `style` | string | `default` | `default` or `home-assistant`. Editable in the GUI. |
+| `time_format` | string | `auto` | `auto`, `24`, or `12`. Controls displayed end times. Editable in the GUI. |
 | `chips` | list | none | Optional chips showing entity states. Each item: `{entity, show_name}`. Editable in the GUI. |
 | `name` | string | entity name | Optional card title. |
 
@@ -225,6 +232,27 @@ chips:
 - The state uses Home Assistant's formatted state when available and appends
   the unit of measurement.
 
+## Time format and time zone
+
+The card editor has **Time format**:
+
+- `auto`: follows Home Assistant `hass.locale.time_format` (`24` or `12`), then browser locale if absent.
+- `24`: always format displayed end times as 24-hour.
+- `12`: always format displayed end times as 12-hour.
+
+This controls the card's displayed end time and footer text. The native
+`Until` time picker is an `<input type="time">`, so its visible AM/PM format
+follows the browser or operating system locale. Its value is always `HH:mm`
+(24-hour internal value).
+
+Times use the Home Assistant configured time zone: `hass.locale.time_zone`,
+falling back to `hass.config.time_zone`, then browser local time. A running
+timer's remaining time is based on the timer's UTC `finishes_at` value, so a
+phone in another time zone still shows the correct countdown and end instant.
+Until mode interprets the entered wall-clock time in the Home Assistant time
+zone. To follow a different local zone while traveling, change the Home
+Assistant account time zone.
+
 ## Theme
 
 Pick the theme in the card editor. Options:
@@ -235,12 +263,19 @@ Pick the theme in the card editor. Options:
 
 The theme is not shown in the timer popup. It belongs to the card settings.
 
+## Upgrading from 0.5.0
+
+Version 0.5.1 adds the `time_format` setting, Home Assistant time zone
+handling, and more comfortable desktop popup spacing. Existing configs keep
+working. `time_format` defaults to `auto`.
+
 ## Upgrading from 0.4
 
 Version 0.5 adds styles, optional entity chips, and live timer-state fields.
 Existing card and blueprint configs keep working. New optional settings:
 
 - `style`: defaults to `default`.
+- `time_format`: defaults to `auto`.
 - `chips`: defaults to empty.
 
 ## Upgrading from 0.3

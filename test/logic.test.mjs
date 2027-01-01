@@ -18,6 +18,12 @@ import {
   durationToUntilValue,
   untilToDurationMinutes,
   getThemeStyleAttribute,
+  formatEndTime,
+  formatOnUntil,
+  getTimeZone,
+  resolveHour12,
+  dateToHourMinute,
+  defaultUntilValue,
   translate,
   TRANSLATIONS,
   CARD_VERSION,
@@ -30,7 +36,7 @@ import {
 } from "../src/advanced-timer-card.js";
 
 test("version is exported", () => {
-  assert.equal(CARD_VERSION, "0.5.0");
+  assert.equal(CARD_VERSION, "0.5.1");
 });
 
 test("only timer helper entities are supported", () => {
@@ -64,6 +70,7 @@ test("config normalization applies timer and switch defaults", () => {
     name: "",
     theme: "default",
     style: "default",
+    time_format: "auto",
     chips: [],
   });
 });
@@ -119,6 +126,9 @@ test("config mode, max, name and theme", () => {
   assert.equal(normalizeConfig({ theme: "bad" }).theme, "default");
   assert.equal(normalizeConfig({ style: "home-assistant" }).style, "home-assistant");
   assert.equal(normalizeConfig({ style: "bad" }).style, "default");
+  assert.equal(normalizeConfig({ time_format: "24" }).time_format, "24");
+  assert.equal(normalizeConfig({ time_format: 12 }).time_format, "12");
+  assert.equal(normalizeConfig({ time_format: "bad" }).time_format, "auto");
 });
 
 test("chips normalize entity states and optional names", () => {
@@ -222,6 +232,81 @@ test("duration and until values sync both ways", () => {
   assert.equal(untilToDurationMinutes("19:00", now, 1440), 30);
   assert.equal(untilToDurationMinutes("18:45", now, 10), 10);
   assert.equal(untilToDurationMinutes("bad", now), null);
+});
+
+test("time format setting overrides Home Assistant locale", () => {
+  const hass = {
+    locale: { language: "en", time_format: "24", time_zone: "Europe/Budapest" },
+    config: { time_zone: "Europe/Budapest" },
+  };
+  assert.equal(resolveHour12(hass, "auto"), false);
+  assert.equal(resolveHour12(hass, "12"), true);
+  assert.equal(resolveHour12(hass, "24"), false);
+  assert.equal(resolveHour12({ locale: { language: "en", time_format: "12" } }, "auto"), true);
+  assert.equal(resolveHour12({ locale: { language: "en", time_format: "24" } }, "12"), true);
+
+  const endMs = Date.UTC(2026, 0, 1, 16, 30);
+  const nowMs = Date.UTC(2026, 0, 1, 15, 0);
+  assert.equal(formatEndTime(endMs, hass, nowMs, "auto").text, "17:30");
+  assert.match(formatEndTime(endMs, hass, nowMs, "12").text, /5:30\s?PM/);
+  assert.match(
+    formatOnUntil(endMs, hass, nowMs, "24"),
+    /17:30/
+  );
+});
+
+test("timezone helpers use Home Assistant timezone across travel", () => {
+  assert.equal(
+    getTimeZone({ locale: { time_zone: "America/New_York" }, config: { time_zone: "Europe/Budapest" } }),
+    "America/New_York"
+  );
+  assert.equal(
+    getTimeZone({ locale: {}, config: { time_zone: "Europe/Budapest" } }),
+    "Europe/Budapest"
+  );
+  assert.equal(getTimeZone({}), undefined);
+
+  const now = Date.UTC(2026, 0, 1, 16, 0);
+  assert.equal(dateToHourMinute(now, "Europe/Budapest"), "17:00");
+  assert.equal(dateToHourMinute(now, "America/New_York"), "11:00");
+  assert.equal(durationToUntilValue(15 * 60, now, "Europe/Budapest"), "17:15");
+  assert.equal(
+    getNextOccurrence("18:00", now, "Europe/Budapest").getTime(),
+    Date.UTC(2026, 0, 1, 17, 0)
+  );
+  assert.equal(
+    untilToDurationMinutes("18:00", now, 1440, "Europe/Budapest"),
+    60
+  );
+  assert.equal(defaultUntilValue(now, "Europe/Budapest"), "18:00");
+
+  // DST: Europe/Budapest is UTC+2 in July and UTC+1 in January.
+  assert.equal(
+    dateToHourMinute(Date.UTC(2026, 6, 1, 10, 0), "Europe/Budapest"),
+    "12:00"
+  );
+  assert.equal(
+    getNextOccurrence("12:00", Date.UTC(2026, 6, 1, 8, 0), "Europe/Budapest").getTime(),
+    Date.UTC(2026, 6, 1, 10, 0)
+  );
+  assert.equal(
+    formatEndTime(
+      Date.UTC(2026, 6, 1, 10, 0),
+      { locale: { language: "en", time_format: "24", time_zone: "Europe/Budapest" } },
+      Date.UTC(2026, 6, 1, 8, 0),
+      "auto"
+    ).text,
+    "12:00"
+  );
+  assert.equal(
+    formatEndTime(
+      Date.UTC(2026, 6, 1, 23, 30),
+      { locale: { language: "en", time_format: "24", time_zone: "Europe/Budapest" } },
+      Date.UTC(2026, 6, 1, 21, 0),
+      "auto"
+    ).tomorrow,
+    true
+  );
 });
 
 test("themes provide style only when selected", () => {

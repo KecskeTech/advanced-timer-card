@@ -48,6 +48,7 @@ Ask these before writing anything:
    - Maximum minutes. Optional. Default: 24 hour card limit.
    - Theme: `default`, `home-assistant-light`, or `home-assistant-dark`.
    - Style: `default` or `home-assistant`. Default: `default`.
+   - Time format: `auto`, `24`, or `12`. Default: `auto`.
    - Chips: optional list of `{entity, show_name}` items to show entity
      states next to the title. Ask which entities and whether to show names.
    - Card title. Optional.
@@ -99,6 +100,7 @@ presets: [15, 30, 60, 120]
 default_mode: duration
 theme: default
 style: default
+time_format: auto
 # Optional:
 # name: <card title>
 # chips:

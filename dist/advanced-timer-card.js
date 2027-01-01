@@ -2,11 +2,11 @@
  * Advanced Timer Card
  * A Home Assistant Lovelace card for controlling countdown timer entities.
  *
- * Version: 0.5.0
+ * Version: 0.5.1
  * License: MIT
  */
 
-export const CARD_VERSION = "0.5.0";
+export const CARD_VERSION = "0.5.1";
 
 /**
  * Localization dictionary.
@@ -83,6 +83,12 @@ export const TRANSLATIONS = {
     editor_theme_ha_dark: "Home Assistant vanilla dark",
     editor_theme_helper:
       "Appearance only. Set here in the card editor, not inside the timer popup.",
+    editor_time_format: "Time format",
+    editor_time_format_auto: "Auto (Home Assistant setting)",
+    editor_time_format_24: "24-hour",
+    editor_time_format_12: "12-hour",
+    editor_time_format_helper:
+      "Controls displayed end times. Auto follows Home Assistant time format. The native Until time picker follows browser/OS locale.",
     editor_auto_setup: "Setup wizard",
     editor_auto_setup_helper:
       "Create the timer helper and finish automation automatically. Home Assistant admin user required.",
@@ -151,6 +157,7 @@ const DEFAULT_PRESETS = [15, 30, 60, 120];
 const DEFAULT_MAX_SECONDS = 86400;
 const THEME_IDS = ["default", "home-assistant-light", "home-assistant-dark"];
 const STYLE_IDS = ["default", "home-assistant"];
+const TIME_FORMAT_IDS = ["auto", "24", "12"];
 export const BLUEPRINT_PATH = "KecskeTech/advanced_timer_card_switches.yaml";
 export const BLUEPRINT_URL =
   "https://raw.githubusercontent.com/KecskeTech/advanced-timer-card/main/blueprints/automation/advanced_timer_card_switches.yaml";
@@ -342,6 +349,9 @@ export function normalizeConfig(config) {
     name: typeof source.name === "string" ? source.name.trim() : "",
     theme: THEME_IDS.includes(source.theme) ? source.theme : "default",
     style: STYLE_IDS.includes(source.style) ? source.style : "default",
+    time_format: TIME_FORMAT_IDS.includes(String(source.time_format))
+      ? String(source.time_format)
+      : "auto",
     chips: normalizeChips(source.chips),
   };
 }
@@ -434,61 +444,180 @@ export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-export function formatEndTime(date, hass, nowMs = Date.now()) {
-  const locale = getLocaleCode(hass);
-  const timeFormat = hass && hass.locale && hass.locale.time_format;
-  const hour12 = timeFormat === "12" ? true : timeFormat === "24" ? false : undefined;
-  const timeOptions = { hour: "2-digit", minute: "2-digit" };
-  if (hour12 !== undefined) timeOptions.hour12 = hour12;
+export function getTimeZone(hass) {
+  const localeTimeZone = hass && hass.locale && hass.locale.time_zone;
+  if (typeof localeTimeZone === "string" && localeTimeZone.trim()) {
+    return localeTimeZone.trim();
+  }
+  const configTimeZone = hass && hass.config && hass.config.time_zone;
+  if (typeof configTimeZone === "string" && configTimeZone.trim()) {
+    return configTimeZone.trim();
+  }
+  return undefined;
+}
 
+function getZonedDateParts(ms, timeZone) {
+  const date = new Date(ms);
+  if (!timeZone) {
+    return {
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+      hour: date.getHours(),
+      minute: date.getMinutes(),
+      second: date.getSeconds(),
+    };
+  }
   let formatter;
   try {
-    formatter = new Intl.DateTimeFormat(locale, timeOptions);
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
   } catch (error) {
-    formatter = new Intl.DateTimeFormat("en", timeOptions);
+    return getZonedDateParts(ms, undefined);
   }
+  const parts = {};
+  for (const part of formatter.formatToParts(date)) {
+    if (part.type !== "literal") {
+      parts[part.type] = Number.parseInt(part.value, 10);
+    }
+  }
+  return {
+    year: parts.year,
+    month: parts.month,
+    day: parts.day,
+    hour: parts.hour === 24 ? 0 : parts.hour,
+    minute: parts.minute,
+    second: parts.second,
+  };
+}
 
-  const now = new Date(nowMs);
-  const end = new Date(date);
+function getTimeZoneOffsetMs(ms, timeZone) {
+  const parts = getZonedDateParts(ms, timeZone);
+  const asUtc = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second
+  );
+  const flooredMs = Math.floor(ms / 1000) * 1000;
+  return asUtc - flooredMs;
+}
+
+export function zonedTimeToUtcMs(year, month, day, hour, minute, timeZone) {
+  if (!timeZone) {
+    return new Date(year, month - 1, day, hour, minute, 0, 0).getTime();
+  }
+  const target = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  const offsetGuess = getTimeZoneOffsetMs(target, timeZone);
+  let result = target - offsetGuess;
+  const offset = getTimeZoneOffsetMs(result, timeZone);
+  result = target - offset;
+  const offsetCheck = getTimeZoneOffsetMs(result, timeZone);
+  if (offsetCheck !== offset) result = target - offsetCheck;
+  return result;
+}
+
+function formatWithTimeZone(locale, options) {
+  try {
+    return new Intl.DateTimeFormat(locale, options);
+  } catch (error) {
+    const fallbackOptions = { ...options };
+    delete fallbackOptions.timeZone;
+    try {
+      return new Intl.DateTimeFormat(locale, fallbackOptions);
+    } catch (fallbackError) {
+      return new Intl.DateTimeFormat("en", fallbackOptions);
+    }
+  }
+}
+
+export function resolveHour12(hass, setting = "auto") {
+  const selected = String(setting ?? "auto").toLowerCase();
+  if (selected === "12" || selected === "12h") return true;
+  if (selected === "24" || selected === "24h") return false;
+
+  const hassFormat = hass && hass.locale && hass.locale.time_format;
+  if (hassFormat === "12" || hassFormat === 12 || hassFormat === "12h") return true;
+  if (hassFormat === "24" || hassFormat === 24 || hassFormat === "24h") return false;
+  if (typeof hassFormat === "boolean") return hassFormat;
+
+  const timeZone = getTimeZone(hass);
+  const browserLocale =
+    (typeof navigator !== "undefined" &&
+      navigator &&
+      typeof navigator.language === "string" &&
+      navigator.language) ||
+    getLocaleCode(hass);
+  try {
+    const options = { hour: "2-digit", minute: "2-digit" };
+    if (timeZone) options.timeZone = timeZone;
+    const resolved = new Intl.DateTimeFormat(browserLocale, options).resolvedOptions();
+    if (typeof resolved.hour12 === "boolean") return resolved.hour12;
+  } catch (error) {
+    // Fall through to Intl's default formatting.
+  }
+  return undefined;
+}
+
+export function formatEndTime(date, hass, nowMs = Date.now(), timeFormat = "auto") {
+  const locale = getLocaleCode(hass);
+  const timeZone = getTimeZone(hass);
+  const hour12 = resolveHour12(hass, timeFormat);
+  const timeOptions = { hour: "2-digit", minute: "2-digit" };
+  if (hour12 !== undefined) timeOptions.hour12 = hour12;
+  if (timeZone) timeOptions.timeZone = timeZone;
+  const formatter = formatWithTimeZone(locale, timeOptions);
+  const endMs = date instanceof Date ? date.getTime() : Number(date);
+  const end = new Date(endMs);
+  const endParts = getZonedDateParts(endMs, timeZone);
+  const nowParts = getZonedDateParts(nowMs, timeZone);
   const sameDay =
-    now.getFullYear() === end.getFullYear() &&
-    now.getMonth() === end.getMonth() &&
-    now.getDate() === end.getDate();
+    nowParts.year === endParts.year &&
+    nowParts.month === endParts.month &&
+    nowParts.day === endParts.day;
 
   if (sameDay) {
     return { text: formatter.format(end), tomorrow: false, sameDay: true };
   }
 
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const nextDate = new Date(
+    Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day + 1)
+  );
   const isTomorrow =
-    tomorrow.getFullYear() === end.getFullYear() &&
-    tomorrow.getMonth() === end.getMonth() &&
-    tomorrow.getDate() === end.getDate();
+    nextDate.getUTCFullYear() === endParts.year &&
+    nextDate.getUTCMonth() + 1 === endParts.month &&
+    nextDate.getUTCDate() === endParts.day;
 
   if (isTomorrow) {
     return { text: formatter.format(end), tomorrow: true, sameDay: false };
   }
 
-  let dateFormatter;
-  try {
-    dateFormatter = new Intl.DateTimeFormat(locale, {
-      month: "short",
-      day: "numeric",
-      ...timeOptions,
-    });
-  } catch (error) {
-    dateFormatter = new Intl.DateTimeFormat("en", {
-      month: "short",
-      day: "numeric",
-      ...timeOptions,
-    });
-  }
+  const dateOptions = {
+    month: "short",
+    day: "numeric",
+    ...timeOptions,
+  };
+  const dateFormatter = formatWithTimeZone(locale, dateOptions);
   return { text: dateFormatter.format(end), tomorrow: false, sameDay: false };
 }
 
-export function formatOnUntil(endMs, hass, nowMs = Date.now()) {
-  const language = getLanguage(hass);
-  const formatted = formatEndTime(endMs, hass, nowMs);
+export function formatOnUntil(
+  endMs,
+  hass,
+  nowMs = Date.now(),
+  timeFormat = "auto"
+) {
+  const formatted = formatEndTime(endMs, hass, nowMs, timeFormat);
   if (formatted.sameDay) {
     return localize(hass, "on_until", { time: formatted.text });
   }
@@ -548,39 +677,66 @@ export function parseHourMinute(value) {
   return { hours, minutes };
 }
 
-export function getNextOccurrence(value, nowMs = Date.now()) {
+export function getNextOccurrence(value, nowMs = Date.now(), timeZone = undefined) {
   const parsed = parseHourMinute(value);
   if (!parsed) return null;
-  const now = new Date(nowMs);
-  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  target.setHours(parsed.hours, parsed.minutes, 0, 0);
-  if (target.getTime() <= nowMs) {
-    target.setDate(target.getDate() + 1);
+  const nowParts = getZonedDateParts(nowMs, timeZone);
+  let targetMs = zonedTimeToUtcMs(
+    nowParts.year,
+    nowParts.month,
+    nowParts.day,
+    parsed.hours,
+    parsed.minutes,
+    timeZone
+  );
+  if (targetMs <= nowMs) {
+    const nextDate = new Date(
+      Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day + 1)
+    );
+    targetMs = zonedTimeToUtcMs(
+      nextDate.getUTCFullYear(),
+      nextDate.getUTCMonth() + 1,
+      nextDate.getUTCDate(),
+      parsed.hours,
+      parsed.minutes,
+      timeZone
+    );
   }
-  return target;
+  return new Date(targetMs);
 }
 
-export function defaultUntilValue(nowMs = Date.now()) {
-  const date = new Date(nowMs + 60 * 60 * 1000);
-  date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5, 0, 0);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+export function defaultUntilValue(nowMs = Date.now(), timeZone = undefined) {
+  const parts = getZonedDateParts(nowMs + 60 * 60 * 1000, timeZone);
+  const roundedMinutes =
+    Math.ceil((parts.hour * 60 + parts.minute) / 5) * 5;
+  const normalized = roundedMinutes % 1440;
+  const hour = Math.floor(normalized / 60);
+  const minute = normalized % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-export function dateToHourMinute(date) {
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+export function dateToHourMinute(date, timeZone = undefined) {
+  const ms = date instanceof Date ? date.getTime() : Number(date);
+  const parts = getZonedDateParts(ms, timeZone);
+  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
 }
 
-export function durationToUntilValue(seconds, nowMs = Date.now()) {
-  const end = new Date(nowMs + Math.max(0, Number(seconds) || 0) * 1000);
-  return dateToHourMinute(end);
+export function durationToUntilValue(
+  seconds,
+  nowMs = Date.now(),
+  timeZone = undefined
+) {
+  const end = nowMs + Math.max(0, Number(seconds) || 0) * 1000;
+  return dateToHourMinute(end, timeZone);
 }
 
 export function untilToDurationMinutes(
   untilValue,
   nowMs = Date.now(),
-  maxMinutes = Number.POSITIVE_INFINITY
+  maxMinutes = Number.POSITIVE_INFINITY,
+  timeZone = undefined
 ) {
-  const end = getNextOccurrence(untilValue, nowMs);
+  const end = getNextOccurrence(untilValue, nowMs, timeZone);
   if (!end) return null;
   const seconds = Math.max(0, Math.round((end.getTime() - nowMs) / 1000));
   const minutes = Math.ceil(seconds / 60);
@@ -979,37 +1135,37 @@ const CARD_STYLES = `
     height: 24px;
   }
 
-  /* Desktop: keep the whole card inside the default popup height (5 grid rows). */
+  /* Desktop: 6 grid rows give comfortable spacing and still fit the Cancel button. */
   @media (min-width: 768px) {
     .card {
-      gap: 10px;
-      padding: 12px;
+      gap: 12px;
+      padding: 14px;
     }
     .header-icon {
-      width: 32px;
-      height: 32px;
+      width: 36px;
+      height: 36px;
     }
     .title { font-size: 16px; }
     .chip { height: 24px; font-size: 11px; padding: 0 8px; }
-    .presets { gap: 6px; }
-    .preset { min-height: 34px; padding: 6px 8px; }
-    .mode-switch { padding: 3px; }
-    .mode-btn { min-height: 30px; }
+    .presets { gap: 8px; }
+    .preset { min-height: 38px; padding: 7px 10px; }
+    .mode-switch { padding: 4px; }
+    .mode-btn { min-height: 34px; }
     .stepper-row {
-      grid-template-columns: 1fr 38px 60px 38px 32px;
-      gap: 7px;
-      min-height: 38px;
+      grid-template-columns: 1fr 40px 64px 40px 34px;
+      gap: 9px;
+      min-height: 44px;
     }
-    .stepper-label { font-size: 13px; }
-    .stepper-btn { width: 38px; height: 38px; font-size: 21px; }
-    .stepper-input { height: 38px; font-size: 17px; }
-    .until-label { font-size: 13px; }
-    .until-input { min-height: 38px; padding: 6px 10px; font-size: 17px; }
-    .hint { margin-top: 2px; font-size: 11px; line-height: 1.25; }
+    .stepper-label { font-size: 14px; }
+    .stepper-btn { width: 40px; height: 40px; font-size: 22px; }
+    .stepper-input { height: 40px; font-size: 18px; }
+    .until-label { font-size: 14px; }
+    .until-input { min-height: 44px; padding: 8px 12px; font-size: 18px; }
+    .hint { margin-top: 5px; font-size: 12px; line-height: 1.35; }
     .footer-row {
       flex-direction: row;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
     .footer {
       flex: 1 1 auto;
@@ -1021,12 +1177,12 @@ const CARD_STYLES = `
       flex: 0 0 auto;
       flex-direction: row;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
-    .footer-actions .error { max-width: 220px; padding: 6px 8px; font-size: 12px; }
-    .secondary { min-height: 36px; padding: 0 12px; }
-    .footer-main { font-size: 14px; line-height: 1.2; }
-    .footer-sub { font-size: 11px; line-height: 1.2; min-height: 13px; }
+    .footer-actions .error { max-width: 220px; padding: 7px 9px; font-size: 12px; }
+    .secondary { min-height: 40px; padding: 0 14px; }
+    .footer-main { font-size: 15px; line-height: 1.25; }
+    .footer-sub { font-size: 12px; line-height: 1.25; min-height: 15px; }
   }
 `;
 
@@ -1549,6 +1705,15 @@ class AdvancedTimerCardEditor extends HTMLElement {
           <div class="helper">${escapeHtml(t("editor_style_helper"))}</div>
         </div>
         <div class="field">
+          <label>${escapeHtml(t("editor_time_format"))}</label>
+          <select data-ref="timeFormat">
+            <option value="auto">${escapeHtml(t("editor_time_format_auto"))}</option>
+            <option value="24">${escapeHtml(t("editor_time_format_24"))}</option>
+            <option value="12">${escapeHtml(t("editor_time_format_12"))}</option>
+          </select>
+          <div class="helper">${escapeHtml(t("editor_time_format_helper"))}</div>
+        </div>
+        <div class="field">
           <label>${escapeHtml(t("editor_theme"))}</label>
           <select data-ref="theme">
             <option value="default">${escapeHtml(t("editor_theme_default"))}</option>
@@ -1634,6 +1799,12 @@ class AdvancedTimerCardEditor extends HTMLElement {
     style.value = config.style;
     style.addEventListener("change", () => {
       this._emit({ style: style.value });
+    });
+
+    const timeFormat = this.shadowRoot.querySelector('[data-ref="timeFormat"]');
+    timeFormat.value = config.time_format;
+    timeFormat.addEventListener("change", () => {
+      this._emit({ time_format: timeFormat.value });
     });
 
     const theme = this.shadowRoot.querySelector('[data-ref="theme"]');
@@ -1746,7 +1917,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._mode = "duration";
     this._hours = 0;
     this._minutes = 0;
-    this._untilValue = defaultUntilValue();
+    this._untilValue = defaultUntilValue(Date.now(), getTimeZone(this._hass));
     this._error = null;
     this._busy = false;
     this._rendered = false;
@@ -1771,6 +1942,7 @@ class AdvancedTimerCard extends HTMLElement {
       presets: [...DEFAULT_PRESETS],
       theme: "default",
       style: "default",
+      time_format: "auto",
       chips: [],
     };
   }
@@ -1780,7 +1952,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._mode = this._config.default_mode;
     this._hours = 0;
     this._minutes = 0;
-    this._untilValue = defaultUntilValue();
+    this._untilValue = defaultUntilValue(Date.now(), getTimeZone(this._hass));
     this._error = null;
     this._pendingSeconds = null;
     this._numericDirty = false;
@@ -1792,8 +1964,20 @@ class AdvancedTimerCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const previousTimeZone = getTimeZone(this._hass);
     this._hass = hass;
     if (!this._config) return;
+    const timeZone = getTimeZone(hass);
+    if (
+      this._rendered &&
+      previousTimeZone &&
+      timeZone &&
+      previousTimeZone !== timeZone &&
+      this._activeSignature === "idle" &&
+      !this._numericDirty
+    ) {
+      this._untilValue = defaultUntilValue(Date.now(), timeZone);
+    }
     const language = getLanguage(hass);
     if (language !== this._language && this._rendered) {
       this._fullRender();
@@ -1807,11 +1991,11 @@ class AdvancedTimerCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 5;
+    return 6;
   }
 
   getGridOptions() {
-    return { rows: 5, columns: 12, min_rows: 4 };
+    return { rows: 6, columns: 12, min_rows: 5 };
   }
 
   connectedCallback() {
@@ -2091,6 +2275,7 @@ class AdvancedTimerCard extends HTMLElement {
   _switchMode(mode) {
     if (mode === this._mode) return;
     const nowMs = Date.now();
+    const timeZone = getTimeZone(this._hass);
     const entityId = this._config.timer_entity;
     const stateObj =
       this._hass && this._hass.states ? this._hass.states[entityId] : null;
@@ -2099,13 +2284,13 @@ class AdvancedTimerCard extends HTMLElement {
 
     if (mode === "until") {
       if (active.active && Number.isFinite(active.endMs)) {
-        this._untilValue = dateToHourMinute(new Date(active.endMs));
+        this._untilValue = dateToHourMinute(new Date(active.endMs), timeZone);
       } else {
         const seconds = (this._hours * 60 + this._minutes) * 60;
         this._untilValue =
           seconds > 0
-            ? durationToUntilValue(seconds, nowMs)
-            : defaultUntilValue(nowMs);
+            ? durationToUntilValue(seconds, nowMs, timeZone)
+            : defaultUntilValue(nowMs, timeZone);
       }
     } else {
       let minutes = null;
@@ -2115,7 +2300,12 @@ class AdvancedTimerCard extends HTMLElement {
           maxMinutes
         );
       } else {
-        minutes = untilToDurationMinutes(this._untilValue, nowMs, maxMinutes);
+        minutes = untilToDurationMinutes(
+          this._untilValue,
+          nowMs,
+          maxMinutes,
+          timeZone
+        );
       }
       if (minutes !== null) {
         this._hours = Math.floor(minutes / 60);
@@ -2149,7 +2339,11 @@ class AdvancedTimerCard extends HTMLElement {
       };
     }
 
-    const end = getNextOccurrence(this._untilValue, nowMs);
+    const end = getNextOccurrence(
+      this._untilValue,
+      nowMs,
+      getTimeZone(this._hass)
+    );
     if (!end) {
       return { valid: false, errorKey: "error_invalid_time" };
     }
@@ -2196,6 +2390,7 @@ class AdvancedTimerCard extends HTMLElement {
     const unavailable = isUnavailableState(stateObj);
     const maxSeconds = this._maxSeconds();
     const language = getLanguage(this._hass);
+    const timeZone = getTimeZone(this._hass);
 
     if (refs.title) {
       refs.title.textContent =
@@ -2270,7 +2465,10 @@ class AdvancedTimerCard extends HTMLElement {
     ) {
       if (active.active) {
         if (Number.isFinite(active.endMs)) {
-          const activeUntil = dateToHourMinute(new Date(active.endMs));
+          const activeUntil = dateToHourMinute(
+            new Date(active.endMs),
+            timeZone
+          );
           if (activeUntil !== this._untilValue && focused !== refs.until) {
             this._untilValue = activeUntil;
           }
@@ -2285,7 +2483,7 @@ class AdvancedTimerCard extends HTMLElement {
       } else if (this._activeSignature !== "idle") {
         this._hours = 0;
         this._minutes = 0;
-        this._untilValue = defaultUntilValue(nowMs);
+        this._untilValue = defaultUntilValue(nowMs, timeZone);
       }
       this._activeSignature = activeSignature;
     }
@@ -2323,7 +2521,12 @@ class AdvancedTimerCard extends HTMLElement {
     }
 
     if (active.active) {
-      refs.footerMain.textContent = formatOnUntil(active.endMs, this._hass, nowMs);
+      refs.footerMain.textContent = formatOnUntil(
+        active.endMs,
+        this._hass,
+        nowMs,
+        this._config.time_format
+      );
       refs.footerSub.textContent = active.paused
         ? localize(this._hass, "time_left_paused", {
             remaining: formatRemaining(active.remainingMs),
@@ -2332,7 +2535,12 @@ class AdvancedTimerCard extends HTMLElement {
             remaining: formatRemaining(active.remainingMs),
           });
     } else if (this._busy && selection && selection.valid) {
-      refs.footerMain.textContent = formatOnUntil(selection.endMs, this._hass, nowMs);
+      refs.footerMain.textContent = formatOnUntil(
+        selection.endMs,
+        this._hass,
+        nowMs,
+        this._config.time_format
+      );
       refs.footerSub.textContent = localize(this._hass, "for_duration", {
         duration: formatDurationLong(selection.seconds, language),
       });
