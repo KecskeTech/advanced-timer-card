@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import {
   getTimerDomain,
   normalizePresets,
+  normalizeChips,
   normalizeConfig,
+  formatEntityState,
   parseTimeToSeconds,
   formatDurationLong,
   formatDurationShort,
@@ -28,7 +30,7 @@ import {
 } from "../src/advanced-timer-card.js";
 
 test("version is exported", () => {
-  assert.equal(CARD_VERSION, "0.4.0");
+  assert.equal(CARD_VERSION, "0.5.0");
 });
 
 test("only timer helper entities are supported", () => {
@@ -61,6 +63,8 @@ test("config normalization applies timer and switch defaults", () => {
     max_minutes: undefined,
     name: "",
     theme: "default",
+    style: "default",
+    chips: [],
   });
 });
 
@@ -113,6 +117,70 @@ test("config mode, max, name and theme", () => {
   assert.equal(normalizeConfig({ max_minutes: "90" }).max_minutes, 90);
   assert.equal(normalizeConfig({ theme: "home-assistant-dark" }).theme, "home-assistant-dark");
   assert.equal(normalizeConfig({ theme: "bad" }).theme, "default");
+  assert.equal(normalizeConfig({ style: "home-assistant" }).style, "home-assistant");
+  assert.equal(normalizeConfig({ style: "bad" }).style, "default");
+});
+
+test("chips normalize entity states and optional names", () => {
+  assert.deepEqual(
+    normalizeChips([
+      "sensor.power",
+      { entity: " sensor.voltage ", show_name: true },
+      { entity: "switch.heater", show_name: 0 },
+      { entity: "" },
+      { show_name: true },
+      null,
+    ]),
+    [
+      { entity: "sensor.power", show_name: false },
+      { entity: "sensor.voltage", show_name: true },
+      { entity: "switch.heater", show_name: false },
+      { entity: "", show_name: false },
+    ]
+  );
+  assert.deepEqual(normalizeChips("bad"), []);
+  assert.deepEqual(
+    normalizeConfig({
+      chips: [{ entity: "sensor.power", show_name: true }],
+    }).chips,
+    [{ entity: "sensor.power", show_name: true }]
+  );
+});
+
+test("entity state formatting adds units and handles missing entities", () => {
+  const hass = {
+    locale: { language: "en" },
+    formatEntityState: (stateObj) => stateObj.state.toUpperCase(),
+  };
+  assert.equal(
+    formatEntityState(
+      { state: "2051.8", attributes: { unit_of_measurement: "W" } },
+      hass
+    ),
+    "2051.8 W"
+  );
+  assert.equal(
+    formatEntityState(
+      { state: "on", attributes: { unit_of_measurement: "" } },
+      hass
+    ),
+    "ON"
+  );
+  assert.equal(
+    formatEntityState(
+      { state: "unavailable", attributes: { unit_of_measurement: "W" } },
+      hass
+    ),
+    "UNAVAILABLE"
+  );
+  assert.equal(formatEntityState(null, hass), "Unavailable");
+  assert.equal(
+    formatEntityState(
+      { state: "230.6", attributes: { unit_of_measurement: "V" } },
+      {}
+    ),
+    "230.6 V"
+  );
 });
 
 test("timer time strings parse", () => {

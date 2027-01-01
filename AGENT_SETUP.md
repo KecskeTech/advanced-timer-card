@@ -47,6 +47,9 @@ Ask these before writing anything:
    - Opening mode: `duration` or `until`. Default: `duration`.
    - Maximum minutes. Optional. Default: 24 hour card limit.
    - Theme: `default`, `home-assistant-light`, or `home-assistant-dark`.
+   - Style: `default` or `home-assistant`. Default: `default`.
+   - Chips: optional list of `{entity, show_name}` items to show entity
+     states next to the title. Ask which entities and whether to show names.
    - Card title. Optional.
 5. Where should the card go? Ask for dashboard and existing popup or card
    container. The card cannot open its own popup.
@@ -95,8 +98,12 @@ switch_1_on_finish: turn_off
 presets: [15, 30, 60, 120]
 default_mode: duration
 theme: default
+style: default
 # Optional:
 # name: <card title>
+# chips:
+#   - entity: sensor.<entity>
+#     show_name: true
 ```
 
 Remove entities and options the user does not use. Add the second entity only

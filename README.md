@@ -33,6 +33,14 @@ and test your setup before relying on it. Use at your own risk.
   blueprint, creates the finish automation, and fills the card config.
 - Theme options: current Home Assistant theme, Home Assistant vanilla light,
   or Home Assistant vanilla dark. Set in the card editor, not in the popup.
+- Style options: `default` classic look or `home-assistant` vanilla Home
+  Assistant style. Set in the card editor.
+- Optional chips next to the card title showing entity states. Enable the
+  entity name per chip when needed.
+- The hours and minutes fields show the real timer state. Idle shows `0 / 0`,
+  and a running timer mirrors the remaining time.
+- Compact desktop layout keeps the Cancel button visible inside the default
+  popup height. Mobile keeps the larger touch layout.
 - All UI text goes through a translation table, ready for more languages.
   English is included now.
 
@@ -104,6 +112,11 @@ switch_2_on_finish: turn_off
 presets: [15, 30, 60, 120]
 default_mode: duration
 theme: default
+style: default
+# Optional chips next to the title:
+# chips:
+#   - entity: sensor.example_power
+#     show_name: true
 ```
 
 | Option | Type | Default | What it does |
@@ -119,6 +132,8 @@ theme: default
 | `presets` | list | `[15, 30, 60, 120]` | Preset buttons in minutes. Editable in the GUI. |
 | `max_minutes` | number | `1440` | Optional cap in minutes. The card limit is 24 hours. |
 | `theme` | string | `default` | `default`, `home-assistant-light`, or `home-assistant-dark`. Editable in the GUI. |
+| `style` | string | `default` | `default` or `home-assistant`. Editable in the GUI. |
+| `chips` | list | none | Optional chips showing entity states. Each item: `{entity, show_name}`. Editable in the GUI. |
 | `name` | string | entity name | Optional card title. |
 
 Action defaults apply when an entity is selected. A switch supports `switch`,
@@ -181,6 +196,35 @@ data:
 
 The finish blueprint still runs when the changed timer ends.
 
+## Styles
+
+Pick the style in the card editor, or set `style` in YAML. Options:
+
+- `default`: classic Advanced Timer Card look.
+- `home-assistant`: vanilla Home Assistant style, using standard card surface,
+  icon colors, underlined mode tabs, and outlined controls.
+
+Style controls layout and control appearance. Theme controls only colors, so
+both options can be combined.
+
+## Chips
+
+Chips appear next to the card title and show an entity state. Add chips in the
+card editor, or in YAML:
+
+```yaml
+chips:
+  - entity: sensor.example_power
+  - entity: sensor.example_voltage
+    show_name: true
+```
+
+- `entity` is required.
+- `show_name` is optional and defaults to `false`. When `true`, the entity
+  friendly name appears before the state.
+- The state uses Home Assistant's formatted state when available and appends
+  the unit of measurement.
+
 ## Theme
 
 Pick the theme in the card editor. Options:
@@ -190,6 +234,14 @@ Pick the theme in the card editor. Options:
 - `home-assistant-dark`: Home Assistant vanilla dark colors.
 
 The theme is not shown in the timer popup. It belongs to the card settings.
+
+## Upgrading from 0.4
+
+Version 0.5 adds styles, optional entity chips, and live timer-state fields.
+Existing card and blueprint configs keep working. New optional settings:
+
+- `style`: defaults to `default`.
+- `chips`: defaults to empty.
 
 ## Upgrading from 0.3
 

@@ -2,11 +2,11 @@
  * Advanced Timer Card
  * A Home Assistant Lovelace card for controlling countdown timer entities.
  *
- * Version: 0.3.0
+ * Version: 0.5.0
  * License: MIT
  */
 
-export const CARD_VERSION = "0.4.0";
+export const CARD_VERSION = "0.5.0";
 
 /**
  * Localization dictionary.
@@ -120,6 +120,19 @@ export const TRANSLATIONS = {
       "Select a timer helper and at least one switch action first.",
     editor_automation_admin_only:
       "Finish automation needs a Home Assistant admin user.",
+    editor_style: "Style",
+    editor_style_default: "Default (classic)",
+    editor_style_home_assistant: "Home Assistant vanilla",
+    editor_style_helper:
+      "Appearance layout. Theme below controls only the color palette.",
+    editor_chips: "Chips (optional)",
+    editor_chips_helper:
+      "Show entity states next to the card title. Add an entity and enable Show name if needed.",
+    editor_chip_show_name: "Show name",
+    editor_chip_add: "Add chip",
+    editor_chip_remove: "Remove",
+    editor_chip_entity: "Entity",
+    chip_unavailable: "Unavailable",
   },
 };
 
@@ -137,6 +150,7 @@ const ACTIONS = ["none", "turn_on", "turn_off"];
 const DEFAULT_PRESETS = [15, 30, 60, 120];
 const DEFAULT_MAX_SECONDS = 86400;
 const THEME_IDS = ["default", "home-assistant-light", "home-assistant-dark"];
+const STYLE_IDS = ["default", "home-assistant"];
 export const BLUEPRINT_PATH = "KecskeTech/advanced_timer_card_switches.yaml";
 export const BLUEPRINT_URL =
   "https://raw.githubusercontent.com/KecskeTech/advanced-timer-card/main/blueprints/automation/advanced_timer_card_switches.yaml";
@@ -239,6 +253,51 @@ export function normalizeAction(value, fallback = "none") {
   return ACTIONS.includes(value) ? value : fallback;
 }
 
+export function normalizeChips(value) {
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  for (const item of value) {
+    if (typeof item === "string") {
+      const entity = item.trim();
+      if (entity) result.push({ entity, show_name: false });
+      continue;
+    }
+    if (!item || typeof item !== "object" || typeof item.entity !== "string") {
+      continue;
+    }
+    result.push({
+      entity: item.entity.trim(),
+      show_name: Boolean(item.show_name),
+    });
+  }
+  return result;
+}
+
+export function formatEntityState(stateObj, hass) {
+  if (!stateObj) return localize(hass, "chip_unavailable");
+  let text = "";
+  if (hass && typeof hass.formatEntityState === "function") {
+    try {
+      text = hass.formatEntityState(stateObj);
+    } catch (error) {
+      text = "";
+    }
+  }
+  if (!text) text = stateObj.state;
+  text = String(text ?? "");
+  const rawState = String(stateObj.state ?? "");
+  const unit = stateObj.attributes && stateObj.attributes.unit_of_measurement;
+  if (
+    unit &&
+    rawState !== "unknown" &&
+    rawState !== "unavailable" &&
+    !text.includes(unit)
+  ) {
+    text = `${text} ${unit}`;
+  }
+  return text;
+}
+
 export function normalizeConfig(config) {
   const source = config && typeof config === "object" ? config : {};
   const maxMinutes = Number.parseInt(source.max_minutes, 10);
@@ -282,6 +341,8 @@ export function normalizeConfig(config) {
     max_minutes: Number.isFinite(maxMinutes) && maxMinutes > 0 ? maxMinutes : undefined,
     name: typeof source.name === "string" ? source.name.trim() : "",
     theme: THEME_IDS.includes(source.theme) ? source.theme : "default",
+    style: STYLE_IDS.includes(source.style) ? source.style : "default",
+    chips: normalizeChips(source.chips),
   };
 }
 
@@ -623,6 +684,8 @@ const CARD_STYLES = `
     flex: 0 0 auto;
   }
   .title {
+    flex: 0 1 auto;
+    min-width: 0;
     font-size: 17px;
     font-weight: 600;
     line-height: 1.2;
@@ -630,6 +693,38 @@ const CARD_STYLES = `
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: var(--secondary-background-color, rgba(127,127,127,.12));
+    border: 1px solid var(--divider-color, rgba(127,127,127,.22));
+    color: var(--primary-text-color, #1c1c1c);
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .chip-name {
+    color: var(--secondary-text-color, #666);
+    font-weight: 500;
+  }
+  .chip-state { font-weight: 600; }
+  .chip.unavailable { opacity: .55; }
+  .chip-name[hidden], .error[hidden] { display: none; }
   .presets {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
@@ -760,6 +855,16 @@ const CARD_STYLES = `
     font-size: 18px;
     font-weight: 600;
   }
+  .footer-row {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .footer-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
   .footer {
     display: flex;
     flex-direction: column;
@@ -808,6 +913,120 @@ const CARD_STYLES = `
     color: var(--secondary-text-color, #666);
     font-size: 14px;
     line-height: 1.4;
+  }
+
+  /* Vanilla Home Assistant style */
+  .card.style-home-assistant {
+    border-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px));
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+    border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+    box-shadow: var(--ha-card-box-shadow, none);
+  }
+  .card.style-home-assistant .header-icon {
+    color: var(--text-primary-color, #fff);
+    background: var(--primary-color, #03a9f4);
+  }
+  .card.style-home-assistant .preset {
+    border-radius: var(--ha-border-radius-md, 8px);
+    border: 1px solid var(--divider-color, rgba(127,127,127,.28));
+    background: transparent;
+    font-weight: 500;
+  }
+  .card.style-home-assistant .preset:hover:not(:disabled) {
+    background: var(--secondary-background-color, rgba(127,127,127,.12));
+  }
+  .card.style-home-assistant .mode-switch {
+    padding: 0;
+    gap: 0;
+    border-radius: 0;
+    background: transparent;
+    border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.28));
+  }
+  .card.style-home-assistant .mode-btn {
+    border-radius: 0;
+    background: transparent;
+    color: var(--secondary-text-color, #666);
+    font-weight: 500;
+  }
+  .card.style-home-assistant .mode-btn[aria-selected="true"] {
+    background: transparent;
+    color: var(--primary-color, #03a9f4);
+    box-shadow: inset 0 -3px 0 var(--primary-color, #03a9f4);
+  }
+  .card.style-home-assistant .stepper-btn {
+    border-radius: var(--ha-border-radius-md, 8px);
+    background: transparent;
+    border: 1px solid var(--divider-color, rgba(127,127,127,.28));
+  }
+  .card.style-home-assistant .stepper-input,
+  .card.style-home-assistant .until-input {
+    border-radius: var(--ha-border-radius-md, 8px);
+    background: var(--card-background-color, transparent);
+  }
+  .card.style-home-assistant .secondary {
+    border-radius: 20px;
+    padding-left: 16px;
+    padding-right: 16px;
+    color: var(--primary-color, #03a9f4);
+    border-color: var(--divider-color, rgba(127,127,127,.28));
+  }
+  .card.style-home-assistant .secondary:hover:not(:disabled) {
+    color: var(--primary-color, #03a9f4);
+    border-color: var(--primary-color, #03a9f4);
+  }
+  .card.style-home-assistant .chip {
+    border-radius: var(--ha-border-radius-md, 8px);
+    height: 24px;
+  }
+
+  /* Desktop: keep the whole card inside the default popup height (5 grid rows). */
+  @media (min-width: 768px) {
+    .card {
+      gap: 10px;
+      padding: 12px;
+    }
+    .header-icon {
+      width: 32px;
+      height: 32px;
+    }
+    .title { font-size: 16px; }
+    .chip { height: 24px; font-size: 11px; padding: 0 8px; }
+    .presets { gap: 6px; }
+    .preset { min-height: 34px; padding: 6px 8px; }
+    .mode-switch { padding: 3px; }
+    .mode-btn { min-height: 30px; }
+    .stepper-row {
+      grid-template-columns: 1fr 38px 60px 38px 32px;
+      gap: 7px;
+      min-height: 38px;
+    }
+    .stepper-label { font-size: 13px; }
+    .stepper-btn { width: 38px; height: 38px; font-size: 21px; }
+    .stepper-input { height: 38px; font-size: 17px; }
+    .until-label { font-size: 13px; }
+    .until-input { min-height: 38px; padding: 6px 10px; font-size: 17px; }
+    .hint { margin-top: 2px; font-size: 11px; line-height: 1.25; }
+    .footer-row {
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+    }
+    .footer {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 0;
+      padding-top: 0;
+    }
+    .footer-actions {
+      flex: 0 0 auto;
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+    }
+    .footer-actions .error { max-width: 220px; padding: 6px 8px; font-size: 12px; }
+    .secondary { min-height: 36px; padding: 0 12px; }
+    .footer-main { font-size: 14px; line-height: 1.2; }
+    .footer-sub { font-size: 11px; line-height: 1.2; min-height: 13px; }
   }
 `;
 
@@ -1186,6 +1405,16 @@ class AdvancedTimerCardEditor extends HTMLElement {
     const config = normalizeConfig(this._config);
     const data = this._wizardData || {};
     const presets = config.presets.join(", ");
+    const chipRows = config.chips
+      .map(
+        (chip, index) => `
+        <div class="chip-row">
+          <ha-entity-picker data-ref="chipEntity${index}"></ha-entity-picker>
+          <label class="chip-toggle"><input type="checkbox" data-ref="chipShowName${index}"${chip.show_name ? " checked" : ""}> ${escapeHtml(t("editor_chip_show_name"))}</label>
+          <button type="button" class="action secondary-style" data-action="remove-chip" data-chip-index="${index}">${escapeHtml(t("editor_chip_remove"))}</button>
+        </div>`
+      )
+      .join("");
     const actionOptions = (selected) =>
       [
         ["none", "editor_action_none"],
@@ -1219,6 +1448,11 @@ class AdvancedTimerCardEditor extends HTMLElement {
         }
         ha-entity-picker { display: block; --mdc-typography-subtitle1-font-size: 14px; }
         .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .chip-list { display: flex; flex-direction: column; gap: 8px; }
+        .chip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+        .chip-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+        .chip-toggle input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; padding: 0; accent-color: var(--primary-color, #03a9f4); }
+        .chip-row button.action { min-height: 36px; padding: 6px 10px; }
         .switch-block { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--divider-color, rgba(127,127,127,.28)); border-radius: 10px; }
         .setup-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--primary-color, #03a9f4); border-radius: 10px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, transparent); }
         button.action {
@@ -1307,6 +1541,14 @@ class AdvancedTimerCardEditor extends HTMLElement {
         </div>
         <div class="helper">${escapeHtml(t("editor_max_minutes_helper"))}</div>
         <div class="field">
+          <label>${escapeHtml(t("editor_style"))}</label>
+          <select data-ref="style">
+            <option value="default">${escapeHtml(t("editor_style_default"))}</option>
+            <option value="home-assistant">${escapeHtml(t("editor_style_home_assistant"))}</option>
+          </select>
+          <div class="helper">${escapeHtml(t("editor_style_helper"))}</div>
+        </div>
+        <div class="field">
           <label>${escapeHtml(t("editor_theme"))}</label>
           <select data-ref="theme">
             <option value="default">${escapeHtml(t("editor_theme_default"))}</option>
@@ -1322,6 +1564,12 @@ class AdvancedTimerCardEditor extends HTMLElement {
         <div class="field">
           <label>${escapeHtml(t("editor_name"))}</label>
           <input data-ref="name" type="text" value="${escapeHtml(config.name)}" placeholder="${escapeHtml(t("editor_name_placeholder"))}">
+        </div>
+        <div class="field">
+          <label>${escapeHtml(t("editor_chips"))}</label>
+          <div class="chip-list">${chipRows}</div>
+          <button type="button" class="action secondary-style" data-action="add-chip">${escapeHtml(t("editor_chip_add"))}</button>
+          <div class="helper">${escapeHtml(t("editor_chips_helper"))}</div>
         </div>
         <div class="field">
           <button type="button" class="action secondary-style" data-action="save-automation"${this._automationBusy ? " disabled" : ""}>${escapeHtml(t(this._automationBusy ? "wizard_creating" : "editor_save_automation"))}</button>
@@ -1382,6 +1630,12 @@ class AdvancedTimerCardEditor extends HTMLElement {
       this._emit({ max_minutes: Number.isFinite(value) && value > 0 ? value : undefined });
     });
 
+    const style = this.shadowRoot.querySelector('[data-ref="style"]');
+    style.value = config.style;
+    style.addEventListener("change", () => {
+      this._emit({ style: style.value });
+    });
+
     const theme = this.shadowRoot.querySelector('[data-ref="theme"]');
     theme.value = config.theme;
     theme.addEventListener("change", () => {
@@ -1398,6 +1652,42 @@ class AdvancedTimerCardEditor extends HTMLElement {
     const nameInput = this.shadowRoot.querySelector('[data-ref="name"]');
     nameInput.addEventListener("change", () => {
       this._emit({ name: nameInput.value.trim() });
+    });
+
+    config.chips.forEach((chip, index) => {
+      const picker = this.shadowRoot.querySelector(`[data-ref="chipEntity${index}"]`);
+      picker.hass = this._hass;
+      picker.allowCustomEntity = false;
+      picker.value = chip.entity || "";
+      picker.addEventListener("value-changed", (event) => {
+        const next = config.chips.map((item) => ({ ...item }));
+        next[index] = { ...next[index], entity: event.detail.value || "" };
+        this._emit({ chips: normalizeChips(next) });
+      });
+      const checkbox = this.shadowRoot.querySelector(`[data-ref="chipShowName${index}"]`);
+      checkbox.checked = Boolean(chip.show_name);
+      checkbox.addEventListener("change", () => {
+        const next = config.chips.map((item) => ({ ...item }));
+        next[index] = { ...next[index], show_name: checkbox.checked };
+        this._emit({ chips: normalizeChips(next) });
+      });
+    });
+
+    const addChip = this.shadowRoot.querySelector('[data-action="add-chip"]');
+    if (addChip) {
+      addChip.addEventListener("click", () => {
+        this._emit({
+          chips: normalizeChips([...config.chips, { entity: "", show_name: false }]),
+        });
+      });
+    }
+    this.shadowRoot.querySelectorAll('[data-action="remove-chip"]').forEach((button) => {
+      button.addEventListener("click", () => {
+        const index = Number.parseInt(button.dataset.chipIndex, 10);
+        this._emit({
+          chips: normalizeChips(config.chips.filter((_, itemIndex) => itemIndex !== index)),
+        });
+      });
     });
 
     const openWizard = this.shadowRoot.querySelector('[data-action="open-wizard"]');
@@ -1455,7 +1745,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._hass = null;
     this._mode = "duration";
     this._hours = 0;
-    this._minutes = 15;
+    this._minutes = 0;
     this._untilValue = defaultUntilValue();
     this._error = null;
     this._busy = false;
@@ -1467,6 +1757,7 @@ class AdvancedTimerCard extends HTMLElement {
     this._numericTimer = null;
     this._pendingSeconds = null;
     this._activeSignature = "idle";
+    this._syncHoldUntil = 0;
   }
 
   static getConfigElement() {
@@ -1479,20 +1770,22 @@ class AdvancedTimerCard extends HTMLElement {
       default_mode: "duration",
       presets: [...DEFAULT_PRESETS],
       theme: "default",
+      style: "default",
+      chips: [],
     };
   }
 
   setConfig(config) {
     this._config = normalizeConfig(config);
     this._mode = this._config.default_mode;
-    const initialSeconds = Math.min(this._config.presets[0] * 60, DEFAULT_MAX_SECONDS);
-    this._hours = Math.floor(initialSeconds / 3600);
-    this._minutes = Math.floor((initialSeconds % 3600) / 60);
+    this._hours = 0;
+    this._minutes = 0;
     this._untilValue = defaultUntilValue();
     this._error = null;
     this._pendingSeconds = null;
     this._numericDirty = false;
     this._activeSignature = "idle";
+    this._syncHoldUntil = 0;
     this._clearNumericTimer();
     this._rendered = false;
     this._fullRender();
@@ -1553,6 +1846,17 @@ class AdvancedTimerCard extends HTMLElement {
     const domain = getTimerDomain(entityId);
 
     const themeStyle = getThemeStyleAttribute(this._config.theme);
+    const styleClass =
+      this._config.style === "home-assistant"
+        ? "style-home-assistant"
+        : "style-default";
+    this._displayChips = this._config.chips.filter((chip) => chip.entity);
+    const chipsHtml = this._displayChips
+      .map(
+        (chip, index) =>
+          `<div class="chip" data-chip-index="${index}"><span class="chip-name" hidden></span><span class="chip-state"></span></div>`
+      )
+      .join("");
 
     if (!entityId) {
       this.shadowRoot.innerHTML = `<style>${CARD_STYLES}</style><div class="message"${themeStyle}>${escapeHtml(localize(this._hass, "required_config"))}</div>`;
@@ -1579,10 +1883,11 @@ class AdvancedTimerCard extends HTMLElement {
 
     this.shadowRoot.innerHTML = `
       <style>${CARD_STYLES}</style>
-      <div class="card"${themeStyle}>
+      <div class="card ${styleClass}"${themeStyle}>
         <div class="header">
           <div class="header-icon">${renderIcon("timer", 21)}</div>
           <div class="title" data-ref="title">${escapeHtml(title)}</div>
+          <div class="chips" data-ref="chips">${chipsHtml}</div>
         </div>
         <div class="presets" data-ref="presets" aria-label="${escapeHtml(localize(this._hass, "presets_aria"))}">${presetsHtml}</div>
         <div class="mode-switch" role="tablist" aria-label="${escapeHtml(localize(this._hass, "mode_label"))}">
@@ -1611,12 +1916,16 @@ class AdvancedTimerCard extends HTMLElement {
           <input class="until-input" id="advanced-timer-until" data-ref="until" type="time" step="60">
           <div class="hint" data-ref="untilHint"></div>
         </div>
-        <div class="footer">
-          <div class="footer-main" data-ref="footerMain"></div>
-          <div class="footer-sub" data-ref="footerSub"></div>
+        <div class="footer-row">
+          <div class="footer">
+            <div class="footer-main" data-ref="footerMain"></div>
+            <div class="footer-sub" data-ref="footerSub"></div>
+          </div>
+          <div class="footer-actions">
+            <div class="error" data-ref="error" hidden></div>
+            <button type="button" class="secondary" data-ref="cancel" data-action="cancel">${renderIcon("stop", 16)}${escapeHtml(localize(this._hass, "cancel_timer"))}</button>
+          </div>
         </div>
-        <div class="error" data-ref="error" hidden></div>
-        <button type="button" class="secondary" data-ref="cancel" data-action="cancel">${renderIcon("stop", 16)}${escapeHtml(localize(this._hass, "cancel_timer"))}</button>
       </div>
     `;
 
@@ -1636,6 +1945,7 @@ class AdvancedTimerCard extends HTMLElement {
       footerSub: ref("footerSub"),
       error: ref("error"),
       cancel: ref("cancel"),
+      chipEls: Array.from(this.shadowRoot.querySelectorAll(".chip")),
     };
 
     this._refs.until.value = this._untilValue;
@@ -1917,6 +2227,33 @@ class AdvancedTimerCard extends HTMLElement {
       refs.cancel.disabled = !hasTimer;
     }
 
+    const visibleChips = this._displayChips || [];
+    (refs.chipEls || []).forEach((el, index) => {
+      const chip = visibleChips[index];
+      if (!chip) return;
+      const chipStateObj =
+        this._hass && this._hass.states ? this._hass.states[chip.entity] : null;
+      const nameEl = el.querySelector(".chip-name");
+      const stateEl = el.querySelector(".chip-state");
+      if (nameEl) {
+        if (chip.show_name) {
+          const friendly =
+            chipStateObj &&
+            chipStateObj.attributes &&
+            chipStateObj.attributes.friendly_name;
+          nameEl.textContent = friendly || chip.entity;
+          nameEl.hidden = false;
+        } else {
+          nameEl.textContent = "";
+          nameEl.hidden = true;
+        }
+      }
+      if (stateEl) {
+        stateEl.textContent = formatEntityState(chipStateObj, this._hass);
+      }
+      el.classList.toggle("unavailable", isUnavailableState(chipStateObj));
+    });
+
     const activeSignature = !active.active
       ? "idle"
       : active.paused
@@ -1925,11 +2262,18 @@ class AdvancedTimerCard extends HTMLElement {
     const focused = this.shadowRoot.activeElement;
     const editing =
       focused === refs.hours || focused === refs.minutes || focused === refs.until;
-    if (activeSignature !== this._activeSignature && !this._numericDirty && !editing) {
-      this._activeSignature = activeSignature;
+    if (
+      !this._numericDirty &&
+      !editing &&
+      !this._busy &&
+      nowMs >= (this._syncHoldUntil || 0)
+    ) {
       if (active.active) {
         if (Number.isFinite(active.endMs)) {
-          this._untilValue = dateToHourMinute(new Date(active.endMs));
+          const activeUntil = dateToHourMinute(new Date(active.endMs));
+          if (activeUntil !== this._untilValue && focused !== refs.until) {
+            this._untilValue = activeUntil;
+          }
         }
         const maxMinutes = Math.max(1, Math.floor(maxSeconds / 60));
         const minutes = Math.min(
@@ -1938,8 +2282,12 @@ class AdvancedTimerCard extends HTMLElement {
         );
         this._hours = Math.floor(minutes / 60);
         this._minutes = minutes % 60;
-        this._syncInputs(true);
+      } else if (this._activeSignature !== "idle") {
+        this._hours = 0;
+        this._minutes = 0;
+        this._untilValue = defaultUntilValue(nowMs);
       }
+      this._activeSignature = activeSignature;
     }
 
     let selection = null;
@@ -1963,7 +2311,10 @@ class AdvancedTimerCard extends HTMLElement {
 
       if (this._error) {
         errorText = this._formatError(this._error);
-      } else if (!selection.valid) {
+      } else if (
+        !selection.valid &&
+        !(selection.errorKey === "error_zero" && !hasTimer && !this._busy)
+      ) {
         errorText = this._formatError({
           key: selection.errorKey,
           vars: { maxSeconds: selection.maxSeconds },
@@ -2084,6 +2435,7 @@ class AdvancedTimerCard extends HTMLElement {
     try {
       await this._runStartActions();
       await this._setTimer(seconds);
+      this._syncHoldUntil = Date.now() + 1500;
     } catch (error) {
       this._error = {
         text: error && error.message ? error.message : String(error),
